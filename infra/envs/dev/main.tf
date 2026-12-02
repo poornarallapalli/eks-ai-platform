@@ -19,4 +19,8 @@ module "spoke" {
 
   # dev is where new models are ingested into the shared registry; staging/prod only read
   model_ingest_enabled = true
+
+  # Kata + Firecracker sandboxes for on-demand agents (nested virtualization, self-managed ASG)
+  microvm_enabled      = true
+  microvm_desired_size = 1
 }
