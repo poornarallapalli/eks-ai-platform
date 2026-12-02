@@ -66,28 +66,36 @@ jobs:
           git diff --exit-code gitops/bootstrap
       - name: Render every local chart for every environment
         run: |
-          set -e
+          set -euo pipefail
+          # render CHART_DIR [env-values-file] [extra helm args...]
+          # - chart dir missing  -> skipped (it arrives in a later PR), never "repo not found"
+          # - env values missing -> rendered with chart defaults only
+          render() {
+            local chart=$1 vals=$2; shift 2
+            if [ ! -f "$chart/Chart.yaml" ]; then echo "  skip $chart (not in this branch)"; return 0; fi
+            local args=()
+            [ -n "$vals" ] && [ -f "$vals" ] && args+=(-f "$vals")
+            helm template t "$chart" "${args[@]}" "$@" > /dev/null
+            echo "  ok   $chart"
+          }
           for env in dev staging; do
-            helm template t gitops/charts/karpenter-nodepools -f gitops/charts/karpenter-nodepools/values.yaml \
-              $( [ -f gitops/charts/karpenter-nodepools/values-$env.yaml ] && echo -f gitops/charts/karpenter-nodepools/values-$env.yaml ) \
-              --set clusterName=llm-$env > /dev/null
+            echo "== $env"
+            render gitops/charts/karpenter-nodepools gitops/charts/karpenter-nodepools/values-$env.yaml --set clusterName=llm-$env
             for c in platform-baseline kueue-config sandbox-platform; do
-              f=gitops/charts/$c/values-$env.yaml
-              helm template t gitops/charts/$c $( [ -f $f ] && echo -f $f ) > /dev/null
+              render gitops/charts/$c gitops/charts/$c/values-$env.yaml
             done
-            helm template t apps/vllm/chart -f apps/vllm/envs/$env/values.yaml --set modelRegistry=ci-registry > /dev/null
-            f=apps/model-ingest/envs/$env/values.yaml
-            helm template t apps/model-ingest/chart $( [ -f $f ] && echo -f $f ) --set modelRegistry=ci-registry,region=us-east-1 > /dev/null
-            f=gitops/charts/secrets-config/values-$env.yaml
-            helm template t gitops/charts/secrets-config $( [ -f $f ] && echo -f $f ) --set region=us-east-1 > /dev/null
-            if [ -f apps/llm-gateway/envs/$env/platform.yaml ]; then   # env opted in to the gateway
-              helm template t apps/llm-gateway/chart -f apps/llm-gateway/envs/$env/platform.yaml \
-                --set dbHost=db.example.internal,dbMasterSecretArn=arn:aws:secretsmanager:us-east-1:000000000000:secret:x,region=us-east-1 > /dev/null
+            render gitops/charts/secrets-config gitops/charts/secrets-config/values-$env.yaml --set region=us-east-1
+            render apps/vllm/chart apps/vllm/envs/$env/values.yaml --set modelRegistry=ci-registry
+            render apps/model-ingest/chart apps/model-ingest/envs/$env/values.yaml --set modelRegistry=ci-registry,region=us-east-1
+            # apps an environment opts into by having its env file
+            if [ -f apps/llm-gateway/envs/$env/platform.yaml ]; then
+              render apps/llm-gateway/chart apps/llm-gateway/envs/$env/platform.yaml \
+                --set dbHost=db.example.internal,dbMasterSecretArn=arn:aws:secretsmanager:us-east-1:000000000000:secret:x,region=us-east-1
             fi
-            f=apps/open-webui/envs/$env/values.yaml
-            helm template t apps/open-webui/chart $( [ -f $f ] && echo -f $f ) > /dev/null
-            f=apps/agent-platform/envs/$env/values.yaml
-            [ -f $f ] && helm template t apps/agent-platform/chart -n agents -f $f > /dev/null
-            echo "rendered all charts for $env"
+            if [ -f apps/open-webui/envs/$env/values.yaml ]; then
+              render apps/open-webui/chart apps/open-webui/envs/$env/values.yaml
+            fi
+            if [ -f apps/agent-platform/envs/$env/values.yaml ]; then
+              render apps/agent-platform/chart apps/agent-platform/envs/$env/values.yaml -n agents
+            fi
           done
-
