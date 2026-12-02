@@ -12,3 +12,27 @@ metadata:
   name: apps
   labels:
     istio-injection: enabled   # clients that call the model servers
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: llm-gateway
+  labels:
+    istio-injection: enabled   # LLM gateway (LiteLLM): the only way clients reach models
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agents
+  labels:
+    istio-injection: enabled   # agent controller (talks to the gateway over mTLS)
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-sandboxes
+  labels:
+    # untrusted, AI-generated code runs here: no mesh sidecar, strictest Pod Security level
+    istio-injection: disabled
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

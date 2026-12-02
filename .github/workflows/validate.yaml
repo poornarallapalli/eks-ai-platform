@@ -21,6 +21,27 @@ jobs:
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar xz gitleaks
           ./gitleaks git --redact --verbose --exit-code 1 .
 
+  # The official LiteLLM chart at the commit pinned in gen_bootstrap.py, with OUR values for every env.
+  litellm-chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Render upstream chart with our values
+        run: |
+          set -e
+          REV=$(python3 -c "import re;print(re.search(r'LITELLM_CHART_REV = \"(\w+)\"',open('scripts/gen_bootstrap.py').read()).group(1))")
+          git init -q /tmp/litellm && git -C /tmp/litellm remote add origin https://github.com/BerriAI/litellm.git
+          git -C /tmp/litellm fetch -q --depth 1 origin "$REV" && git -C /tmp/litellm checkout -q FETCH_HEAD
+          for env in dev staging; do
+            [ -f apps/llm-gateway/envs/$env/litellm.yaml ] || { echo "skip $env (gateway not enabled)"; continue; }
+            helm template litellm /tmp/litellm/litellm/deploy/helm/litellm -n llm-gateway \
+              -f apps/llm-gateway/litellm-values.yaml -f apps/llm-gateway/envs/$env/litellm.yaml \
+              --set database.writer.host=db.example.internal > /tmp/litellm-$env.yaml
+            grep -q "kind: Deployment" /tmp/litellm-$env.yaml
+            echo "litellm chart OK for $env"
+          done
+
   terraform:
     runs-on: ubuntu-latest
     strategy:
@@ -59,5 +80,13 @@ jobs:
             helm template t apps/model-ingest/chart $( [ -f $f ] && echo -f $f ) --set modelRegistry=ci-registry,region=us-east-1 > /dev/null
             f=gitops/charts/secrets-config/values-$env.yaml
             helm template t gitops/charts/secrets-config $( [ -f $f ] && echo -f $f ) --set region=us-east-1 > /dev/null
+            if [ -f apps/llm-gateway/envs/$env/platform.yaml ]; then   # env opted in to the gateway
+              helm template t apps/llm-gateway/chart -f apps/llm-gateway/envs/$env/platform.yaml \
+                --set dbHost=db.example.internal,dbMasterSecretArn=arn:aws:secretsmanager:us-east-1:000000000000:secret:x,region=us-east-1 > /dev/null
+            fi
+            f=apps/open-webui/envs/$env/values.yaml
+            helm template t apps/open-webui/chart $( [ -f $f ] && echo -f $f ) > /dev/null
+            f=apps/agent-platform/envs/$env/values.yaml
+            [ -f $f ] && helm template t apps/agent-platform/chart -n agents -f $f > /dev/null
             echo "rendered all charts for $env"
           done

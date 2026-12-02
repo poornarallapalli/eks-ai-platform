@@ -1,0 +1,5 @@
+apiVersion: v2
+name: agent-platform
+description: On-demand AI agents - AgentRun CRD + controller; each run gets a disposable sandbox (Kata/Firecracker microVM or runc) from a warm pool
+type: application
+version: 0.1.0

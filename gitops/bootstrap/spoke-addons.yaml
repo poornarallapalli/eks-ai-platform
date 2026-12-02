@@ -123,6 +123,65 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
+  name: kata-deploy
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions:
+  - missingkey=error
+  generators:
+  - matrix:
+      generators:
+      - git:
+          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          revision: main
+          files:
+          - path: gitops/envs/*/addons.yaml
+      - clusters:
+          selector:
+            matchLabels:
+              role: spoke
+              env: '{{.path.basename}}'
+  template:
+    metadata:
+      name: kata-deploy-{{.name}}
+      labels:
+        addon: kata-deploy
+        env: '{{.path.basename}}'
+    spec:
+      project: default
+      destination:
+        server: '{{.server}}'
+        namespace: kata-system
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+        - CreateNamespace=true
+        - ServerSideApply=true
+        retry:
+          limit: 20
+          backoff:
+            duration: 15s
+            factor: 2
+            maxDuration: 5m
+      sources:
+      - repoURL: ghcr.io/kata-containers/kata-deploy-charts
+        chart: kata-deploy
+        targetRevision: '{{.kataDeploy}}'
+        helm:
+          releaseName: kata-deploy
+          ignoreMissingValueFiles: true
+          valueFiles:
+          - $values/gitops/addons/kata-deploy/values.yaml
+      - repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        targetRevision: main
+        ref: values
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
   name: istio-base
   namespace: argocd
 spec:

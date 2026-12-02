@@ -12,3 +12,16 @@ stringData:
   type: helm
   url: ghcr.io/istio/release/charts
   enableOCI: 'true'
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-kata-oci
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: kata-containers
+  type: helm
+  url: ghcr.io/kata-containers/kata-deploy-charts
+  enableOCI: 'true'

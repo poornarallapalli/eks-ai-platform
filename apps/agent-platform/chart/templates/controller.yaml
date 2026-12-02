@@ -1,0 +1,125 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-controller
+  labels: { app.kubernetes.io/name: agent-controller }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-controller
+rules:
+  - apiGroups: [agents.lab.io]
+    resources: [agentruns]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [agents.lab.io]
+    resources: [agentruns/status]
+    verbs: [get, patch, update]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-controller
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-controller }
+subjects: [{ kind: ServiceAccount, name: agent-controller, namespace: {{ .Release.Namespace }} }]
+---
+# In the sandbox namespace the controller may ONLY manage claims (not pods, not exec, not secrets)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-controller-claims
+  namespace: {{ .Values.sandboxNamespace }}
+rules:
+  - apiGroups: [extensions.agents.x-k8s.io]
+    resources: [sandboxclaims]
+    verbs: [get, list, create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-controller-claims
+  namespace: {{ .Values.sandboxNamespace }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agent-controller-claims }
+subjects: [{ kind: ServiceAccount, name: agent-controller, namespace: {{ .Release.Namespace }} }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-controller-code
+data:
+  controller.py: |
+{{ .Files.Get "files/controller.py" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-controller
+  labels: { app.kubernetes.io/name: agent-controller }
+spec:
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels: { app.kubernetes.io/name: agent-controller }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: agent-controller }
+      annotations:
+        checksum/code: {{ .Files.Get "files/controller.py" | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: agent-controller
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app.kubernetes.io/name: agent-controller } }
+      containers:
+        - name: controller
+          image: {{ .Values.controller.image }}
+          command: ["python3", "-u", "/app/controller.py"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - { name: SANDBOX_NAMESPACE, value: {{ .Values.sandboxNamespace | quote }} }
+            - { name: GATEWAY_URL, value: {{ .Values.gateway.url | quote }} }
+            - name: GATEWAY_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.gateway.keySecret.name }}, key: {{ .Values.gateway.keySecret.key }} }
+            - name: WARM_POOLS
+              value: {{ include "agents.pools" . | quote }}
+            - { name: MAX_ACTIVE_RUNS, value: {{ .Values.controller.maxActiveRuns | quote }} }
+            - { name: RECONCILE_INTERVAL_SECONDS, value: {{ .Values.controller.reconcileIntervalSeconds | quote }} }
+            - { name: EXECUTOR_PORT, value: {{ .Values.executor.port | quote }} }
+          ports:
+            - { name: metrics, containerPort: 9090 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: metrics }
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 20
+          resources: {{- toYaml .Values.controller.resources | nindent 12 }}
+          volumeMounts:
+            - { name: code, mountPath: /app, readOnly: true }
+      volumes:
+        - name: code
+          configMap: { name: agent-controller-code }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-controller
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: agent-controller }

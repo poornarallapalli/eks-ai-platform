@@ -1,0 +1,55 @@
+{{- if .Values.monitoring.podMonitor }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: agent-controller
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: agent-controller }
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 15s
+{{- end }}
+{{- if .Values.monitoring.sloRules }}
+---
+# SLIs as recording rules + multi-window burn-rate alerts (few alerts, each one meaningful).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: agent-platform-slo
+spec:
+  groups:
+    - name: agent-platform-sli
+      rules:
+        # share of sandbox claims ready within the SLO threshold (warm pool path)
+        - record: agent:sandbox_ready_within_slo:ratio_rate5m
+          expr: |
+            sum(rate(agent_sandbox_ready_seconds_bucket{le="{{ .Values.slo.sandboxReadySeconds }}"}[5m]))
+            / sum(rate(agent_sandbox_ready_seconds_count[5m]))
+        # platform failure ratio: timeouts and crashes count; a wrong answer from the model does not
+        - record: agent:run_platform_errors:ratio_rate5m
+          expr: |
+            sum(rate(agent_runs_total{result="failed",reason!~"MaxSteps"}[5m]))
+            / sum(rate(agent_runs_total[5m]))
+        - record: agent:run_platform_errors:ratio_rate1h
+          expr: |
+            sum(rate(agent_runs_total{result="failed",reason!~"MaxSteps"}[1h]))
+            / sum(rate(agent_runs_total[1h]))
+    - name: agent-platform-burn-rate
+      rules:
+        - alert: AgentRunErrorBudgetFastBurn
+          # 14.4x burn over 1h, still happening in the last 5m => 2% of a 30-day budget gone in an hour
+          expr: |
+            agent:run_platform_errors:ratio_rate1h > (14.4 * (1 - {{ .Values.slo.runSuccessTarget }}))
+            and agent:run_platform_errors:ratio_rate5m > (14.4 * (1 - {{ .Values.slo.runSuccessTarget }}))
+          labels: { severity: page }
+          annotations:
+            summary: "Agent runs are failing fast enough to exhaust the monthly error budget"
+            runbook: "AGENTS-ON-DEMAND.md#runbook-agentrunerrorbudgetfastburn"
+        - alert: AgentControllerNoLeader
+          expr: max(agent_controller_is_leader) < 1 or absent(agent_controller_is_leader)
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "No agent-controller replica holds the lease: AgentRuns are not being processed"
+{{- end }}

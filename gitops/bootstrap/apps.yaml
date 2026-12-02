@@ -96,3 +96,236 @@ spec:
             duration: 15s
             factor: 2
             maxDuration: 5m
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: app-llm-gateway-platform
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions:
+  - missingkey=error
+  generators:
+  - matrix:
+      generators:
+      - git:
+          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          revision: main
+          files:
+          - path: apps/llm-gateway/envs/*/platform.yaml
+      - clusters:
+          selector:
+            matchLabels:
+              role: spoke
+              gpu: 'true'
+              env: '{{.path.basename}}'
+  template:
+    metadata:
+      name: llm-gateway-platform-{{.name}}
+      labels:
+        app: llm-gateway-platform
+    spec:
+      project: default
+      destination:
+        server: '{{.server}}'
+        namespace: llm-gateway
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+        - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 20
+          backoff:
+            duration: 15s
+            factor: 2
+            maxDuration: 5m
+      source:
+        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        targetRevision: main
+        path: apps/llm-gateway/chart
+        helm:
+          releaseName: llm-gateway-platform
+          valueFiles:
+          - values.yaml
+          - ../envs/{{index .metadata.labels "env"}}/platform.yaml
+          valuesObject:
+            dbHost: '{{index .metadata.annotations "litellm_db_host"}}'
+            dbMasterSecretArn: '{{index .metadata.annotations "litellm_db_master_secret_arn"}}'
+            region: '{{index .metadata.annotations "aws_region"}}'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: app-litellm
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions:
+  - missingkey=error
+  generators:
+  - matrix:
+      generators:
+      - git:
+          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          revision: main
+          files:
+          - path: apps/llm-gateway/envs/*/litellm.yaml
+      - clusters:
+          selector:
+            matchLabels:
+              role: spoke
+              gpu: 'true'
+              env: '{{.path.basename}}'
+  template:
+    metadata:
+      name: litellm-{{.name}}
+      labels:
+        app: litellm
+    spec:
+      project: default
+      destination:
+        server: '{{.server}}'
+        namespace: llm-gateway
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+        - ServerSideApply=true
+        retry:
+          limit: 20
+          backoff:
+            duration: 15s
+            factor: 2
+            maxDuration: 5m
+      sources:
+      - repoURL: https://github.com/BerriAI/litellm.git
+        targetRevision: 3e27fc2a88d2545a706fb9cc1a85ea99e474f18c
+        path: litellm/deploy/helm/litellm
+        helm:
+          releaseName: litellm
+          valueFiles:
+          - $values/apps/llm-gateway/litellm-values.yaml
+          - $values/apps/llm-gateway/envs/{{index .metadata.labels "env"}}/litellm.yaml
+          valuesObject:
+            database:
+              writer:
+                host: '{{index .metadata.annotations "litellm_db_host"}}'
+      - repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        targetRevision: main
+        ref: values
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: app-agent-platform
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions:
+  - missingkey=error
+  generators:
+  - matrix:
+      generators:
+      - git:
+          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          revision: main
+          files:
+          - path: apps/agent-platform/envs/*/values.yaml
+      - clusters:
+          selector:
+            matchLabels:
+              role: spoke
+              gpu: 'true'
+              env: '{{.path.basename}}'
+  template:
+    metadata:
+      name: agent-platform-{{.name}}
+      labels:
+        app: agent-platform
+    spec:
+      project: default
+      destination:
+        server: '{{.server}}'
+        namespace: agents
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+        - ServerSideApply=true
+        - SkipDryRunOnMissingResource=true
+        retry:
+          limit: 20
+          backoff:
+            duration: 15s
+            factor: 2
+            maxDuration: 5m
+      source:
+        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        targetRevision: main
+        path: apps/agent-platform/chart
+        helm:
+          releaseName: agent-platform
+          ignoreMissingValueFiles: true
+          valueFiles:
+          - values.yaml
+          - ../envs/{{index .metadata.labels "env"}}/values.yaml
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: app-open-webui
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions:
+  - missingkey=error
+  generators:
+  - matrix:
+      generators:
+      - git:
+          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          revision: main
+          files:
+          - path: apps/open-webui/envs/*/values.yaml
+      - clusters:
+          selector:
+            matchLabels:
+              role: spoke
+              gpu: 'true'
+              env: '{{.path.basename}}'
+  template:
+    metadata:
+      name: open-webui-{{.name}}
+      labels:
+        app: open-webui
+    spec:
+      project: default
+      destination:
+        server: '{{.server}}'
+        namespace: apps
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions: []
+        retry:
+          limit: 20
+          backoff:
+            duration: 15s
+            factor: 2
+            maxDuration: 5m
+      source:
+        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        targetRevision: main
+        path: apps/open-webui/chart
+        helm:
+          releaseName: open-webui
+          ignoreMissingValueFiles: true
+          valueFiles:
+          - values.yaml
+          - ../envs/{{index .metadata.labels "env"}}/values.yaml
