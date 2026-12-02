@@ -13,3 +13,7 @@ output "configure_kubectl" {
 output "model_registry_bucket" {
   value = module.spoke.model_registry_bucket
 }
+
+output "gateway_db_endpoint" {
+  value = module.spoke.gateway_db_endpoint
+}
