@@ -90,3 +90,4 @@ jobs:
             [ -f $f ] && helm template t apps/agent-platform/chart -n agents -f $f > /dev/null
             echo "rendered all charts for $env"
           done
+
