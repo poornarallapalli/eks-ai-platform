@@ -1,0 +1,40 @@
+# Kata Containers (kata-deploy chart) - installs Kata + Firecracker ONLY on microVM nodes.
+#   Nodes: label sandbox-runtime=kata, taint sandbox=microvm:NoSchedule (infra/modules/eks-spoke/microvm.tf)
+#   Firecracker reads images as block devices -> containerd devmapper snapshotter, whose thin-pool
+#   the node boot script creates (kata-deploy does not set devmapper up itself).
+# Result: RuntimeClass "kata-fc" (Firecracker) and "kata-clh" (Cloud Hypervisor, for comparison).
+k8sDistribution: k8s
+
+nodeSelector:
+  sandbox-runtime: kata
+tolerations:
+  - { key: sandbox, operator: Equal, value: microvm, effect: NoSchedule }
+
+snapshotter:
+  setup: []            # devmapper is prepared by the node itself
+
+shims:
+  disableAll: true
+  fc:
+    enabled: true
+    supportedArches: [amd64]
+    allowedHypervisorAnnotations: []     # pods cannot tune the VM (memory/vCPU/kernel) via annotations
+    containerd:
+      snapshotter: devmapper
+  clh:
+    enabled: true
+    supportedArches: [amd64]
+    allowedHypervisorAnnotations: []
+    containerd:
+      snapshotter: ""
+
+defaultShim:
+  amd64: fc
+
+runtimeClasses:
+  enabled: true
+  createDefault: false
+  overheadEnabled: true                  # VMM + guest kernel cost is charged to each pod
+
+node-feature-discovery:
+  enabled: false

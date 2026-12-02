@@ -1,0 +1,34 @@
+# agents namespace: default deny; the controller may reach only what it needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-all }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: agent-controller-egress }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: agent-controller } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } } }]
+      ports: [{ protocol: TCP, port: 15012 }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: llm-gateway } } }]
+      ports: [{ protocol: TCP, port: 4000 }]                       # the model, via the gateway
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .Values.sandboxNamespace }} } } }]
+      ports: [{ protocol: TCP, port: {{ .Values.executor.port }} }] # sandbox executors
+    - ports: [{ protocol: TCP, port: 443 }]                        # Kubernetes API (EKS endpoint)
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-metrics-scrape }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: agent-controller } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]
+      ports: [{ protocol: TCP, port: 9090 }, { protocol: TCP, port: 15020 }, { protocol: TCP, port: 15090 }]

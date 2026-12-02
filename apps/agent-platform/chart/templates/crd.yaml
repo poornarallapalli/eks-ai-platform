@@ -1,0 +1,42 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentruns.agents.lab.io
+spec:
+  group: agents.lab.io
+  scope: Namespaced
+  names: { kind: AgentRun, plural: agentruns, singular: agentrun, shortNames: [ar] }
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: { status: {} }
+      additionalPrinterColumns:
+        - { name: Phase, type: string, jsonPath: .status.phase }
+        - { name: Runtime, type: string, jsonPath: .spec.runtime }
+        - { name: Steps, type: integer, jsonPath: .status.stepCount }
+        - { name: SandboxReady(s), type: number, jsonPath: .status.timings.sandboxReadySeconds }
+        - { name: Total(s), type: number, jsonPath: .status.timings.totalSeconds }
+        - { name: Age, type: date, jsonPath: .metadata.creationTimestamp }
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [task]
+              x-kubernetes-validations:
+                - { rule: "self == oldSelf", message: "spec is immutable; create a new AgentRun" }
+              properties:
+                task: { type: string, minLength: 1, maxLength: 4000, description: "What the agent should do" }
+                runtime:
+                  type: string
+                  default: kata-fc
+                  enum: {{ keys .Values.runtimes | sortAlpha | toJson }}
+                model: { type: string, default: {{ .Values.defaultModel | quote }} }
+                maxSteps: { type: integer, minimum: 1, maximum: 20, default: 8 }
+                timeoutSeconds: { type: integer, minimum: 30, maximum: 1800, default: 300 }
+                ttlSecondsAfterFinished: { type: integer, minimum: 0, maximum: 604800, default: 3600 }
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true

@@ -104,6 +104,14 @@ REGION = '{{index .metadata.annotations "aws_region"}}'
 AMP_WRITE = '{{index .metadata.annotations "amp_remote_write_url"}}'
 AMP_QUERY = '{{index .metadata.annotations "amp_query_url"}}'
 MODEL_REGISTRY = '{{index .metadata.annotations "model_registry"}}'
+DB_HOST = '{{index .metadata.annotations "litellm_db_host"}}'
+DB_MASTER_SECRET = '{{index .metadata.annotations "litellm_db_master_secret_arn"}}'
+CLUSTER_ENV = '{{index .metadata.labels "env"}}'
+
+# Official LiteLLM chart, pinned to an exact upstream commit (immutable). Bump = PR.
+LITELLM_CHART_REPO = "https://github.com/BerriAI/litellm.git"
+LITELLM_CHART_REV = "3e27fc2a88d2545a706fb9cc1a85ea99e474f18c"
+LITELLM_CHART_PATH = "litellm/deploy/helm/litellm"
 
 KPS_REMOTE = {
     "prometheus": {"prometheusSpec": {
@@ -132,6 +140,13 @@ spokes = [
     # Istio: base (CRDs) -> istiod -> gateway. Retries handle the ordering.
     # Since Istio 1.31, charts are NOT on the old istio-release.storage.googleapis.com repo.
     # We use the OCI registry ghcr.io/istio/release/charts (registered in repositories.yaml).
+    # Kata Containers: microVM runtime for untrusted agent code (Firecracker + Cloud Hypervisor shims).
+    # Installs only on nodes labelled sandbox-runtime=kata; a no-op on clusters without such nodes.
+    appset("kata-deploy", "spoke",
+           [chart("ghcr.io/kata-containers/kata-deploy-charts", "kata-deploy", "kataDeploy", "kata-deploy",
+                  ["$values/gitops/addons/kata-deploy/values.yaml"]),
+            values_source()],
+           "kata-system", ["ServerSideApply=true"]),
     appset("istio-base", "spoke",
            [chart("ghcr.io/istio/release/charts", "base", "istio", "istio-base",
                   values_object={"defaultRevision": "default"})],
@@ -271,6 +286,77 @@ apps = [{
     },
 }]
 
+
+
+def app_appset(name, selector, namespace, sources, sync_options=None, ignore=None, env_files=None):
+    """One Application per selected cluster (application-level, not add-on versions).
+
+    env_files: a git glob like "apps/x/envs/*/values.yaml". An environment gets the app ONLY if
+    its folder has that file, so rolling out to staging/prod = a PR that adds the env's file.
+    """
+    spec = {
+        "project": "default",
+        "destination": {"server": "{{.server}}", "namespace": namespace},
+        "syncPolicy": {"automated": {"prune": True, "selfHeal": True},
+                       "syncOptions": sync_options or [], "retry": RETRY},
+    }
+    if len(sources) == 1:
+        spec["source"] = sources[0]
+    else:
+        spec["sources"] = sources
+    if ignore:
+        spec["ignoreDifferences"] = ignore
+        spec["syncPolicy"]["syncOptions"].append("RespectIgnoreDifferences=true")
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "ApplicationSet",
+        "metadata": {"name": f"app-{name}", "namespace": "argocd"},
+        "spec": {
+            "goTemplate": True,
+            "goTemplateOptions": ["missingkey=error"],
+            "generators": [{"matrix": {"generators": [
+                {"git": {"repoURL": REPO, "revision": REV, "files": [{"path": env_files}]}},
+                {"clusters": {"selector": {"matchLabels": {**selector, "env": "{{.path.basename}}"}}}},
+            ]}}] if env_files else [{"clusters": {"selector": {"matchLabels": selector}}}],
+            "template": {"metadata": {"name": f"{name}-{{{{.name}}}}", "labels": {"app": name}},
+                         "spec": spec},
+        },
+    }
+
+
+GPU_SPOKES = {"role": "spoke", "gpu": "true"}
+apps += [
+    # Identities, secrets, Valkey, DB bootstrap, tenants + limits, network and mesh policy
+    app_appset("llm-gateway-platform", GPU_SPOKES, "llm-gateway", [{
+        "repoURL": REPO, "targetRevision": REV, "path": "apps/llm-gateway/chart",
+        "helm": {"releaseName": "llm-gateway-platform", "valueFiles": [
+            "values.yaml", f"../envs/{CLUSTER_ENV}/platform.yaml"],
+            "valuesObject": {"dbHost": DB_HOST, "dbMasterSecretArn": DB_MASTER_SECRET, "region": REGION}},
+    }], ["SkipDryRunOnMissingResource=true"], env_files="apps/llm-gateway/envs/*/platform.yaml"),
+    # LiteLLM itself, from the official chart at a pinned commit, configured from our repo
+    app_appset("litellm", GPU_SPOKES, "llm-gateway", [
+        {"repoURL": LITELLM_CHART_REPO, "targetRevision": LITELLM_CHART_REV, "path": LITELLM_CHART_PATH,
+         "helm": {"releaseName": "litellm", "valueFiles": [
+             "$values/apps/llm-gateway/litellm-values.yaml",
+             f"$values/apps/llm-gateway/envs/{CLUSTER_ENV}/litellm.yaml"],
+             "valuesObject": {"database": {"writer": {"host": DB_HOST}}}}},
+        values_source(),
+    ], ["ServerSideApply=true"], env_files="apps/llm-gateway/envs/*/litellm.yaml"),
+    # On-demand AI agents: AgentRun CRD + controller; each run gets a microVM sandbox from a warm pool
+    app_appset("agent-platform", GPU_SPOKES, "agents", [{
+        "repoURL": REPO, "targetRevision": REV, "path": "apps/agent-platform/chart",
+        "helm": {"releaseName": "agent-platform", "ignoreMissingValueFiles": True,
+                 "valueFiles": ["values.yaml", f"../envs/{CLUSTER_ENV}/values.yaml"]},
+    }], ["ServerSideApply=true", "SkipDryRunOnMissingResource=true"],
+        env_files="apps/agent-platform/envs/*/values.yaml"),
+    # Chat UI as a gateway tenant
+    app_appset("open-webui", GPU_SPOKES, "apps", [{
+        "repoURL": REPO, "targetRevision": REV, "path": "apps/open-webui/chart",
+        "helm": {"releaseName": "open-webui", "ignoreMissingValueFiles": True,
+                 "valueFiles": ["values.yaml", f"../envs/{CLUSTER_ENV}/values.yaml"]},
+    }], env_files="apps/open-webui/envs/*/values.yaml"),
+]
+
 # Argo CD repository registrations, managed by GitOps too (public registries: no credentials).
 # An OCI Helm registry must be registered with enableOCI so Argo CD uses `helm pull oci://...`.
 repositories = [{
@@ -280,6 +366,13 @@ repositories = [{
                  "labels": {"argocd.argoproj.io/secret-type": "repository"}},
     "stringData": {"name": "istio", "type": "helm", "url": "ghcr.io/istio/release/charts",
                    "enableOCI": "true"},
+}, {
+    "apiVersion": "v1",
+    "kind": "Secret",
+    "metadata": {"name": "repo-kata-oci", "namespace": "argocd",
+                 "labels": {"argocd.argoproj.io/secret-type": "repository"}},
+    "stringData": {"name": "kata-containers", "type": "helm",
+                   "url": "ghcr.io/kata-containers/kata-deploy-charts", "enableOCI": "true"},
 }]
 
 HEADER = "# GENERATED by scripts/gen_bootstrap.py. Edit the script, then re-run it.\n"

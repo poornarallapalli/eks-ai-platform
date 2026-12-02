@@ -1,0 +1,84 @@
+# Sandbox side: the executor program, one SandboxTemplate + SandboxWarmPool per runtime.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-executor
+  namespace: {{ .Values.sandboxNamespace }}
+data:
+  executor.py: |
+{{ .Files.Get "files/executor.py" | indent 4 }}
+{{- range $rt, $cfg := .Values.runtimes }}
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: {{ $cfg.pool }}
+  namespace: {{ $.Values.sandboxNamespace }}
+  labels: { agents.lab.io/runtime: {{ $rt }} }
+spec:
+  networkPolicyManagement: Managed
+  networkPolicy:
+    ingress:                       # only the agent controller may talk to a sandbox
+      - from:
+          - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $.Release.Namespace }} } }
+            podSelector: { matchLabels: { app.kubernetes.io/name: agent-controller } }
+        ports: [{ protocol: TCP, port: {{ $.Values.executor.port }} }]
+    egress:                        # DNS only: no internet, no VPC, no metadata endpoints
+      - to:
+          - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+            podSelector: { matchLabels: { k8s-app: kube-dns } }
+        ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+  podTemplate:
+    metadata:
+      labels: { app: agent-sandbox, agents.lab.io/runtime: {{ $rt }} }
+    spec:
+      {{- if $cfg.runtimeClassName }}
+      runtimeClassName: {{ $cfg.runtimeClassName }}
+      {{- end }}
+      automountServiceAccountToken: false     # no Kubernetes API access from untrusted code
+      enableServiceLinks: false
+      nodeSelector: {{- toYaml $cfg.nodeSelector | nindent 8 }}
+      tolerations: {{- toYaml $cfg.tolerations | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: executor
+          image: {{ $.Values.executor.image }}
+          command: ["python3", "-u", "/opt/executor/executor.py"]
+          env:
+            - { name: EXECUTOR_PORT, value: {{ $.Values.executor.port | quote }} }
+          ports:
+            - { name: exec, containerPort: {{ $.Values.executor.port }} }
+          readinessProbe:
+            httpGet: { path: /healthz, port: exec }
+            periodSeconds: 2
+            failureThreshold: 60
+          resources: {{- toYaml $.Values.executor.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: code, mountPath: /opt/executor, readOnly: true }
+            - { name: workspace, mountPath: /workspace }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: code
+          configMap: { name: agent-executor }
+        - { name: workspace, emptyDir: { sizeLimit: 1Gi } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: {{ $cfg.pool }}
+  namespace: {{ $.Values.sandboxNamespace }}
+spec:
+  replicas: {{ $cfg.warm }}        # Little's law: peak claims/s x seconds to boot a replacement (+ headroom)
+  sandboxTemplateRef:
+    name: {{ $cfg.pool }}
+{{- end }}

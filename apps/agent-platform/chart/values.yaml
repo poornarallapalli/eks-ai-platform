@@ -1,0 +1,44 @@
+sandboxNamespace: agent-sandboxes      # where sandboxes run (no mesh, PSA restricted)
+
+gateway:
+  url: http://litellm.llm-gateway.svc.cluster.local:4000/v1
+  keySecret: { name: llm-gateway-key, key: api-key }   # tenant "agents", delivered by the gateway reconciler
+defaultModel: llama-3.1-8b
+
+controller:
+  replicas: 2                  # leader election: one active, one hot standby
+  image: python:3.12-slim      # production: build + scan + pin by digest
+  maxActiveRuns: 4             # admission control; the rest queue as Pending
+  reconcileIntervalSeconds: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+executor:
+  image: python:3.12-slim
+  port: 8888
+  resources:                   # per sandbox; Kata adds the RuntimeClass overhead on top
+    requests: { cpu: 500m, memory: 768Mi }
+    limits: { cpu: "1", memory: 768Mi }
+
+# One warm pool per isolation level. AgentRun.spec.runtime picks one.
+runtimes:
+  kata-fc:                     # Kata Containers + Firecracker microVM (own guest kernel)
+    pool: agent-exec-kata-fc
+    warm: 2
+    runtimeClassName: kata-fc
+    nodeSelector: { workload: agent-sandbox }
+    tolerations: [{ key: sandbox, operator: Equal, value: microvm, effect: NoSchedule }]
+  runc:                        # hardened container on the shared host kernel (baseline to compare)
+    pool: agent-exec-runc
+    warm: 1
+    runtimeClassName: ""
+    nodeSelector: { workload: sandbox }
+    tolerations: [{ key: sandbox, operator: Exists, effect: NoSchedule }]
+
+monitoring:
+  podMonitor: true
+  sloRules: true
+slo:
+  sandboxReadySeconds: 2       # SLO: 99% of sandbox claims ready within this (warm pool)
+  runSuccessTarget: 0.95       # SLO: share of runs that finish without a PLATFORM failure

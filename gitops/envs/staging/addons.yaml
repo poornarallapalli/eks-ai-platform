@@ -8,3 +8,4 @@ kubePrometheusStack: 93.4.1
 kueue: 0.20.6          # OCI: registry.k8s.io/kueue/charts
 agentSandbox: v1.0.12  # git tag of kubernetes-sigs/agent-sandbox (its helm/ chart)
 externalSecrets: 2.15.0
+kataDeploy: 4.4.0      # OCI ghcr.io/kata-containers/kata-deploy-charts

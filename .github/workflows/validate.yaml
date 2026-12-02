@@ -21,6 +21,27 @@ jobs:
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar xz gitleaks
           ./gitleaks git --redact --verbose --exit-code 1 .
 
+  # The official LiteLLM chart at the commit pinned in gen_bootstrap.py, with OUR values for every env.
+  litellm-chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Render upstream chart with our values
+        run: |
+          set -e
+          REV=$(python3 -c "import re;print(re.search(r'LITELLM_CHART_REV = \"(\w+)\"',open('scripts/gen_bootstrap.py').read()).group(1))")
+          git init -q /tmp/litellm && git -C /tmp/litellm remote add origin https://github.com/BerriAI/litellm.git
+          git -C /tmp/litellm fetch -q --depth 1 origin "$REV" && git -C /tmp/litellm checkout -q FETCH_HEAD
+          for env in dev staging; do
+            [ -f apps/llm-gateway/envs/$env/litellm.yaml ] || { echo "skip $env (gateway not enabled)"; continue; }
+            helm template litellm /tmp/litellm/litellm/deploy/helm/litellm -n llm-gateway \
+              -f apps/llm-gateway/litellm-values.yaml -f apps/llm-gateway/envs/$env/litellm.yaml \
+              --set database.writer.host=db.example.internal > /tmp/litellm-$env.yaml
+            grep -q "kind: Deployment" /tmp/litellm-$env.yaml
+            echo "litellm chart OK for $env"
+          done
+
   terraform:
     runs-on: ubuntu-latest
     strategy:
@@ -45,19 +66,36 @@ jobs:
           git diff --exit-code gitops/bootstrap
       - name: Render every local chart for every environment
         run: |
-          set -e
+          set -euo pipefail
+          # render CHART_DIR [env-values-file] [extra helm args...]
+          # - chart dir missing  -> skipped (it arrives in a later PR), never "repo not found"
+          # - env values missing -> rendered with chart defaults only
+          render() {
+            local chart=$1 vals=$2; shift 2
+            if [ ! -f "$chart/Chart.yaml" ]; then echo "  skip $chart (not in this branch)"; return 0; fi
+            local args=()
+            [ -n "$vals" ] && [ -f "$vals" ] && args+=(-f "$vals")
+            helm template t "$chart" "${args[@]}" "$@" > /dev/null
+            echo "  ok   $chart"
+          }
           for env in dev staging; do
-            helm template t gitops/charts/karpenter-nodepools -f gitops/charts/karpenter-nodepools/values.yaml \
-              $( [ -f gitops/charts/karpenter-nodepools/values-$env.yaml ] && echo -f gitops/charts/karpenter-nodepools/values-$env.yaml ) \
-              --set clusterName=llm-$env > /dev/null
+            echo "== $env"
+            render gitops/charts/karpenter-nodepools gitops/charts/karpenter-nodepools/values-$env.yaml --set clusterName=llm-$env
             for c in platform-baseline kueue-config sandbox-platform; do
-              f=gitops/charts/$c/values-$env.yaml
-              helm template t gitops/charts/$c $( [ -f $f ] && echo -f $f ) > /dev/null
+              render gitops/charts/$c gitops/charts/$c/values-$env.yaml
             done
-            helm template t apps/vllm/chart -f apps/vllm/envs/$env/values.yaml --set modelRegistry=ci-registry > /dev/null
-            f=apps/model-ingest/envs/$env/values.yaml
-            helm template t apps/model-ingest/chart $( [ -f $f ] && echo -f $f ) --set modelRegistry=ci-registry,region=us-east-1 > /dev/null
-            f=gitops/charts/secrets-config/values-$env.yaml
-            helm template t gitops/charts/secrets-config $( [ -f $f ] && echo -f $f ) --set region=us-east-1 > /dev/null
-            echo "rendered all charts for $env"
+            render gitops/charts/secrets-config gitops/charts/secrets-config/values-$env.yaml --set region=us-east-1
+            render apps/vllm/chart apps/vllm/envs/$env/values.yaml --set modelRegistry=ci-registry
+            render apps/model-ingest/chart apps/model-ingest/envs/$env/values.yaml --set modelRegistry=ci-registry,region=us-east-1
+            # apps an environment opts into by having its env file
+            if [ -f apps/llm-gateway/envs/$env/platform.yaml ]; then
+              render apps/llm-gateway/chart apps/llm-gateway/envs/$env/platform.yaml \
+                --set dbHost=db.example.internal,dbMasterSecretArn=arn:aws:secretsmanager:us-east-1:000000000000:secret:x,region=us-east-1
+            fi
+            if [ -f apps/open-webui/envs/$env/values.yaml ]; then
+              render apps/open-webui/chart apps/open-webui/envs/$env/values.yaml
+            fi
+            if [ -f apps/agent-platform/envs/$env/values.yaml ]; then
+              render apps/agent-platform/chart apps/agent-platform/envs/$env/values.yaml -n agents
+            fi
           done
