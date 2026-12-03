@@ -13,7 +13,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -82,6 +82,6 @@ spec:
                   sigV4AuthType: default
                   sigV4Region: '{{index .metadata.annotations "aws_region"}}'
                   httpMethod: POST
-      - repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+      - repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         ref: values

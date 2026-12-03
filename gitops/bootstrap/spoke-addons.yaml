@@ -13,7 +13,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -46,7 +46,7 @@ spec:
             factor: 2
             maxDuration: 5m
       source:
-        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         path: gitops/charts/karpenter-nodepools
         helm:
@@ -71,7 +71,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -116,7 +116,7 @@ spec:
           valueFiles:
           - $values/gitops/addons/calico/values-common.yaml
           - $values/gitops/addons/calico/values-{{.path.basename}}.yaml
-      - repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+      - repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         ref: values
 ---
@@ -133,7 +133,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -175,7 +175,7 @@ spec:
           ignoreMissingValueFiles: true
           valueFiles:
           - $values/gitops/addons/kata-deploy/values.yaml
-      - repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+      - repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         ref: values
 ---
@@ -192,7 +192,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -259,7 +259,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -303,7 +303,7 @@ spec:
           valueFiles:
           - $values/gitops/addons/istio/istiod-common.yaml
           - $values/gitops/addons/istio/istiod-{{.path.basename}}.yaml
-      - repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+      - repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         ref: values
       ignoreDifferences:
@@ -330,7 +330,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -372,7 +372,7 @@ spec:
           valueFiles:
           - $values/gitops/addons/istio/gateway-common.yaml
           - $values/gitops/addons/istio/gateway-{{.path.basename}}.yaml
-      - repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+      - repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         ref: values
 ---
@@ -389,7 +389,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -423,7 +423,7 @@ spec:
             factor: 2
             maxDuration: 5m
       source:
-        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         path: gitops/charts/platform-baseline
         helm:
@@ -446,7 +446,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -503,7 +503,7 @@ spec:
                     capacity: 10000
                     maxShards: 10
                     maxSamplesPerSend: 2000
-      - repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+      - repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         ref: values
 ---
@@ -520,7 +520,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -574,7 +574,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -608,7 +608,7 @@ spec:
             factor: 2
             maxDuration: 5m
       source:
-        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         path: gitops/charts/kueue-config
         helm:
@@ -631,7 +631,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -693,7 +693,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -727,7 +727,7 @@ spec:
             factor: 2
             maxDuration: 5m
       source:
-        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         path: gitops/charts/sandbox-platform
         helm:
@@ -750,7 +750,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -806,7 +806,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -840,7 +840,7 @@ spec:
             factor: 2
             maxDuration: 5m
       source:
-        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         path: gitops/charts/secrets-config
         helm:
@@ -865,7 +865,7 @@ spec:
   - matrix:
       generators:
       - git:
-          repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+          repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
           revision: main
           files:
           - path: gitops/envs/*/addons.yaml
@@ -899,7 +899,7 @@ spec:
             factor: 2
             maxDuration: 5m
       source:
-        repoURL: https://github.com/poornarallapalli/eks-llm-lab.git
+        repoURL: https://github.com/poornarallapalli/eks-ai-platform.git
         targetRevision: main
         path: gitops/charts/mesh-lab
         helm:

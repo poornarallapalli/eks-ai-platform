@@ -37,8 +37,8 @@ It takes about **1.5 hours**, most of it waiting for Terraform. Read [Costs](#co
 Argo CD pulls the platform from Git, so it has to point at your fork.
 
 ```bash
-git clone https://github.com/<you>/eks-llm-lab.git && cd eks-llm-lab
-export GITOPS_REPO_URL=https://github.com/<you>/eks-llm-lab.git
+git clone https://github.com/<you>/eks-ai-platform.git && cd eks-ai-platform
+export GITOPS_REPO_URL=https://github.com/<you>/eks-ai-platform.git
 ```
 
 1. **Regenerate the ApplicationSets** with your repo URL:
