@@ -1,0 +1,10 @@
+# Lab I13: by default the mesh lets pods call ANY external host. Lock mesh-lab down to an
+# allow-list: REGISTRY_ONLY means "only hosts Istio knows about" (Services + ServiceEntries).
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: default
+  namespace: mesh-lab
+spec:
+  outboundTrafficPolicy:
+    mode: REGISTRY_ONLY

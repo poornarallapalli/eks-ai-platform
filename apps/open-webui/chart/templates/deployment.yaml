@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: open-webui
+  labels: { app: open-webui }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: open-webui }
+  template:
+    metadata:
+      labels: { app: open-webui }
+    spec:
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: open-webui
+          image: {{ .Values.image }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: OPENAI_API_BASE_URL, value: {{ .Values.gatewayUrl | quote }} }
+            - name: OPENAI_API_KEY                       # tenant key "open-webui": its limits apply
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.keySecret.name }}, key: {{ .Values.keySecret.key }} }
+            - { name: ENABLE_OLLAMA_API, value: "false" }
+            - { name: WEBUI_AUTH, value: {{ ternary "True" "False" .Values.auth | quote }} }
+            - { name: RAG_EMBEDDING_MODEL_AUTO_UPDATE, value: "false" }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          volumeMounts:
+            - { name: data, mountPath: /app/backend/data }
+      volumes:
+        - name: data
+          emptyDir: { sizeLimit: 5Gi }   # chats are lost on restart; production: PVC or external DB
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+  labels: { app: open-webui }
+spec:
+  selector: { app: open-webui }
+  ports:
+    - { name: http, port: 80, targetPort: http }

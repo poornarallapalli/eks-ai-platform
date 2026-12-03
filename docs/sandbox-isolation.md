@@ -1,6 +1,6 @@
-# Agent sandbox infrastructure: every component, how it works, how we'll build it
+# Sandbox isolation: how to run untrusted, AI-generated code safely
 
-This is the foundation for the next lab phase: running **untrusted, AI-generated code** safely and fast, the way an agent product (Devin, Claude Code on the web, Codex, and similar) needs to. Each section explains a component from first principles, shows a small example you can run, and says exactly how we'll use it in the lab.
+This is the background guide for the [coding agents](agents.md): how to run **untrusted, AI-generated code** safely and fast, the way any hosted coding-agent product needs to. Each section explains a component from first principles and shows a small example you can run. The **"Applying it here"** notes describe design options for this platform. [Section 15](#15-what-this-repo-implements) says which ones are built today.
 
 ```
  agent / user ──▶ Orchestrator API (we write it)           "give me a computer for task 123"
@@ -69,7 +69,7 @@ cat /sys/fs/cgroup/kubepods.slice/.../memory.max    # memory limit in bytes -> O
 cat /sys/fs/cgroup/kubepods.slice/.../cpu.max       # "200000 100000" = 2 CPUs
 cat /sys/fs/cgroup/kubepods.slice/.../pids.max      # max processes: stops fork bombs
 ```
-A fork bomb, `:(){ :|:& };:`, kills a node without `pids.max`. Kubernetes sets it per pod with the kubelet's `podPidsLimit`. We'll set it for sandbox nodes.
+A fork bomb, `:(){ :|:& };:`, kills a node without `pids.max`. Kubernetes sets it per pod with the kubelet's `podPidsLimit`. The microVM nodes here set `podPidsLimit: 4096`.
 
 ### 2.3 Capabilities: splitting "root" into pieces
 
@@ -142,7 +142,7 @@ spec:
 ```
 `overhead` matters: a Kata pod also pays for its guest kernel and agent memory. Without overhead, the scheduler over-packs nodes and VMs OOM.
 
-**In the lab:** three RuntimeClasses (`runc` default, `gvisor`, `kata`), each pinned to its own node pool. The `SandboxTemplate` picks one, so the same sandbox image runs at three isolation levels and we can measure the cost of each.
+**Applying it here:** three RuntimeClasses (`runc` default, `gvisor`, `kata`), each pinned to its own node pool. The `SandboxTemplate` picks one, so the same sandbox image runs at three isolation levels and we can measure the cost of each.
 
 ---
 
@@ -171,7 +171,7 @@ kubectl exec demo -- cat /proc/self/status | grep -i seccomp
 ```
 **Who uses it:** Google Cloud Run (gen1), GKE Sandbox, and many code-execution services.
 
-**In the lab:** a Karpenter NodePool of **Amazon Linux 2023** nodes, because Bottlerocket doesn't allow adding runtimes. `runsc` is installed at boot through user data, and registered in containerd with a `nodeadm` NodeConfig:
+**Applying it here:** a Karpenter NodePool of **Amazon Linux 2023** nodes, because Bottlerocket doesn't allow adding runtimes. `runsc` is installed at boot through user data, and registered in containerd with a `nodeadm` NodeConfig:
 ```toml
 [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
   runtime_type = 'io.containerd.runsc.v1'
@@ -265,7 +265,7 @@ ps aux | grep -E "cloud-hypervisor|qemu|firecracker"
 - many AI-agent sandbox providers (Firecracker or Kata);
 - Azure (Kata-based pod sandboxing in AKS).
 
-**In the lab:** `kata-deploy` installs only on the nested-virt node group. We start with `kata-clh` (Cloud Hypervisor) for simplicity, then add `kata-fc` with devmapper as an advanced step, so you can compare.
+**Applying it here:** `kata-deploy` installs only on the nested-virt node group. We start with `kata-clh` (Cloud Hypervisor) for simplicity, then add `kata-fc` with devmapper as an advanced step, so you can compare.
 
 ---
 
@@ -317,7 +317,7 @@ The most common *real* incident isn't a kernel escape. It's **credential theft o
 4. **DNS:** only the cluster DNS resolver, and ideally only allow-listed names resolve. This stops DNS-tunnelling exfiltration.
 5. **Per-sandbox identity:** each sandbox gets its own network identity (pod IP plus labels: tenant and task ID) so logs and policies can be attributed.
 
-**In the lab:** we upgrade the current `SandboxTemplate` policy (which allows 443 to the whole internet) to **proxy-only egress**, add the metadata blocks, and write an **escape test suite** that runs these probes automatically and fails CI if any succeeds.
+**Applying it here:** we upgrade the current `SandboxTemplate` policy (which allows 443 to the whole internet) to **proxy-only egress**, add the metadata blocks, and write an **escape test suite** that runs these probes automatically and fails CI if any succeeds.
 
 ---
 
@@ -377,7 +377,7 @@ This is how the fastest agent sandboxes start a fully prepared environment in un
 
 ---
 
-## 13. The orchestrator: the service you'll write (Python)
+## 13. The orchestrator: a product API over the sandbox CRDs
 
 Kubernetes CRDs aren't a product API. Agents need a simple, safe API, so we write a small control-plane service:
 
@@ -388,7 +388,7 @@ POST   /v1/sandboxes/{id}/exec    {cmd: ["python","-c","print(1+1)"], timeoutSec
 PUT    /v1/sandboxes/{id}/files/{path}   (upload)     GET .../files/{path} (download)
 DELETE /v1/sandboxes/{id}
 ```
-Design points, which are also what interviewers probe:
+Design points:
 - **State machine:** `Requested → Claimed (from warm pool) | Provisioning (cold) → Ready → Running → Expired | Deleted | Failed`. Every transition is recorded with a timestamp, which is where the latency SLIs come from.
 - **Idempotency:** `idempotencyKey` means a client retry after a timeout returns the *same* sandbox instead of leaking a second one.
 - **Reconciliation, not fire-and-forget:** a loop compares desired state (DB) with actual state (Sandbox CRs and pods) and fixes drift. Examples: a pod died, so the sandbox is marked Failed; a CR is orphaned, so it's deleted. This is the same pattern as the gateway's tenant reconciler, but bigger.
@@ -430,11 +430,11 @@ Example PromQL for the success SLO:
 and
 ( sum(rate(sandbox_starts_total{result="failed"}[5m])) / sum(rate(sandbox_starts_total[5m])) ) / 0.001 > 14.4
 ```
-Earlier we removed the secret-access alerts as noise. Burn-rate alerts are the opposite: few alerts, each one meaningful. That's exactly the "signal without noise" the job description asks for.
+Burn-rate alerts keep paging rare: there are few alerts, and each one means something.
 
 **Incidents and postmortems:** every page links to a runbook; every incident gets a blameless postmortem (timeline, impact, root cause, what went well, action items with owners); and action items are tracked to completion so "the same failure never happens twice".
 
-**In the lab:**
+**Applying it here:**
 - the orchestrator exports Prometheus metrics, with SLO recording rules and burn-rate alerts into AMP;
 - a Grafana SLO dashboard;
 - a **chaos test**: kill a sandbox node during a load test, then watch the SLIs, the alerts and recovery;
@@ -442,30 +442,23 @@ Earlier we removed the secret-access alerts as noise. Burn-rate alerts are the o
 
 ---
 
-## 15. What we'll build: phases, PRs, cost
+## 15. What this repo implements
 
-| Phase | PRs | You'll be able to show | Approx. cost while running |
-|---|---|---|---|
-| **1. Runtime classes** | Karpenter AL2023 `gvisor` NodePool + EC2NodeClass (runsc via user data), RuntimeClass `gvisor`, sandbox templates per runtime | Same sandbox under runc vs gVisor: `dmesg`, `uname`, compatibility checks | +1 small node (e.g. `c7i.large`) |
-| **2. microVMs** | Terraform self-managed node group (launch template with `NestedVirtualization=enabled`, `c8i`), KVM check, `kata-deploy` via Argo CD, RuntimeClass `kata-clh` | Pod with its own guest kernel; VMM process per pod | +1 `c8i.large`/`xlarge` |
-| **3. Benchmark** | `scripts/sandbox_bench.py` | Start latency p50/p99, memory overhead, density per node, I/O benchmark, for runc vs gVisor vs Kata: **your own numbers** | (uses the pools above) |
-| **4. Isolation hardening** | Egress allow-list proxy, metadata blocks, IMDS hop limit, no credentials, `podPidsLimit`; **escape test suite** in CI | Attacks from section 1 fail, provably and repeatably | +1 tiny proxy pod |
-| **5. Orchestrator** | `apps/sandbox-orchestrator` (Python service: API, state machine, reconciler, idempotency, quotas, TTL GC, tests) + chart | A real control plane you designed and own | ~0 (CPU pods) |
-| **6. SLOs and chaos** | Metrics, recording rules, burn-rate alerts, SLO dashboard, chaos script, postmortem doc | "Here's my SLO, here's the burn-rate alert, here's the incident and the fix" | ~0 |
+| Area | Status | Where |
+|---|---|---|
+| Kata Containers + **Firecracker** microVMs (`kata-fc`), plus `kata-clh` | Built | `infra/modules/eks-spoke/microvm.tf`, `gitops/addons/kata-deploy/` |
+| Nested-virtualization node pool (`m8i`), KVM check, devmapper thin-pool, `podPidsLimit`, IMDS hop limit 1 | Built | `infra/modules/eks-spoke/microvm.tf` |
+| Warm pools per runtime (`kata-fc`, `runc` baseline) | Built | `apps/agent-platform/chart/templates/sandboxes.yaml` |
+| No credentials, no service-account token, no network except DNS for agent sandboxes | Built | `apps/agent-platform/chart/templates/network-policies.yaml`, sandbox templates |
+| Orchestrator: `AgentRun` CRD + leader-elected controller with checkpointing, admission control, hard expiry | Built | `apps/agent-platform/` ([agents.md](agents.md)) |
+| SLIs, recording rules and burn-rate alerts for sandbox-ready latency and platform errors | Built | `apps/agent-platform/chart/templates/monitoring.yaml` |
+| Hardened `runc` sandboxes with a warm pool and a claim benchmark | Built | `gitops/charts/sandbox-platform/`, `scripts/sandbox_claim_bench.py` |
+| gVisor (`runsc`) node pool and RuntimeClass | Not built yet | Section 4 describes the approach |
+| Allow-list egress proxy + credential broker | Not built yet | Sections 9–10 |
+| Automated escape test suite in CI | Not built yet. [agents.md demo 3](agents.md#demos) runs the probes by hand | Section 9 |
+| Firecracker snapshot/restore | Not built yet | Section 12 |
 
-Each phase follows the same flow as before: **Terraform for infrastructure, Argo CD for everything in-cluster, dev first, then staging by PR.** Scale node pools to zero between sessions; Kata and gVisor nodes are only needed while you test.
-
----
-
-## 16. Interview questions you'll be able to answer from this lab
-
-1. *Why isn't a container enough for untrusted code?* Containers share the host kernel; one kernel bug is an escape. Add a boundary: a user-space kernel (gVisor) or a guest kernel plus hypervisor (microVM).
-2. *gVisor vs Firecracker/Kata: when would you choose each?* Use the table in section 8, plus your own benchmark numbers.
-3. *How do you make sandboxes start in under a second?* Warm pools sized with Little's law, image pre-pull and lazy loading, snapshot/restore with copy-on-write.
-4. *How do you stop an agent from exfiltrating data or stealing cloud credentials?* Default-deny, an allow-list egress proxy, metadata blocks with IMDS hop limit 1, no credentials in sandboxes, and a credential broker for scoped short-lived tokens.
-5. *Design an orchestrator for 100k concurrent sandboxes.* API plus state store, reconcilers, sharding across clusters, per-tenant quotas, warm pools per template and region, capacity forecasting, SLOs.
-6. *What SLOs would you set, and how would you alert?* Start latency and success SLIs; multi-window burn-rate alerts; runbooks; postmortems.
-7. *Running VMs on AWS?* `.metal` vs nested virtualization (C8i/M8i/R8i and more since 2026); trade-offs; why managed node groups and Karpenter didn't support it at first.
+Scale the microVM node group to zero (`microvm_desired_size = 0`) when you're not using it.
 
 ---
 

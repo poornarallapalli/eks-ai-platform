@@ -1,0 +1,32 @@
+# DEV tenants and their limits. Change a limit = PR here; the reconcile Job applies it after sync.
+tenants:
+  - name: open-webui                 # the chat UI (all its users share this key)
+    owner: ml-platform
+    models: [llama-3.1-8b]
+    rpm: 120
+    tpm: 300000
+    maxParallel: 8
+    maxBudget: 5                     # USD of internal cost per day
+    budgetDuration: 1d
+    deliverTo: { namespace: apps, secretName: llm-gateway-key, key: api-key }
+  - name: loadtest                   # benchmarks from the dev desktop (llm_probe.py)
+    owner: ml-platform
+    models: [llama-3.1-8b]
+    rpm: 600
+    tpm: 2000000
+    maxParallel: 16
+  - name: noisy-demo                 # deliberately tiny: demonstrates 429s without hurting others
+    owner: ml-platform
+    models: [llama-3.1-8b]
+    rpm: 10
+    tpm: 5000
+    maxParallel: 2
+  - name: agents                     # the AgentRun controller (on-demand agents in microVM sandboxes)
+    owner: ml-platform
+    models: [llama-3.1-8b]
+    rpm: 300
+    tpm: 1000000
+    maxParallel: 8                   # >= controller maxActiveRuns
+    maxBudget: 10
+    budgetDuration: 1d
+    deliverTo: { namespace: agents, secretName: llm-gateway-key, key: api-key }

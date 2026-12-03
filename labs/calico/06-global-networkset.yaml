@@ -1,0 +1,28 @@
+# Lab C6: a reusable, cluster-wide list of addresses (GlobalNetworkSet) referenced by label.
+# Update the set once -> every policy using it follows. It lives in the security tier
+# (from lab C5) so it can Deny first and Pass everything else to the app-level policies.
+apiVersion: projectcalico.org/v3
+kind: GlobalNetworkSet
+metadata:
+  name: blocked-destinations
+  labels:
+    role: blocked-destinations
+spec:
+  nets:
+    - 1.1.1.1/32       # demo: pretend this is a known-bad range
+    - 1.0.0.1/32
+---
+apiVersion: projectcalico.org/v3
+kind: GlobalNetworkPolicy
+metadata:
+  name: security.deny-blocked-destinations
+spec:
+  tier: security
+  order: 20
+  namespaceSelector: kubernetes.io/metadata.name in {'mesh-lab', 'mesh-outsider'}
+  types: [Egress]
+  egress:
+    - action: Deny
+      destination:
+        selector: role == 'blocked-destinations'
+    - action: Pass

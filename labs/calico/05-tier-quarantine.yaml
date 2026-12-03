@@ -1,0 +1,34 @@
+# Lab C5: policy TIERS. A "security" tier (order 100) is evaluated before the default tier
+# where app teams' Kubernetes/Calico policies live. Its policy quarantines any pod labelled
+# quarantine=true; for all other traffic it says Pass = "let the next tier decide".
+# Policies in a non-default tier are named <tier>.<name>.
+apiVersion: projectcalico.org/v3
+kind: Tier
+metadata:
+  name: security
+spec:
+  order: 100
+  defaultAction: Pass        # if no rule matches in this tier, hand over to the next tier
+---
+apiVersion: projectcalico.org/v3
+kind: GlobalNetworkPolicy
+metadata:
+  name: security.quarantine
+spec:
+  tier: security
+  order: 10
+  namespaceSelector: kubernetes.io/metadata.name in {'mesh-lab', 'mesh-outsider'}
+  types: [Ingress, Egress]
+  ingress:
+    - action: Deny
+      source:
+        selector: quarantine == 'true'
+    - action: Deny
+      destination:
+        selector: quarantine == 'true'
+    - action: Pass
+  egress:
+    - action: Deny
+      source:
+        selector: quarantine == 'true'
+    - action: Pass

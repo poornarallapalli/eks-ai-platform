@@ -1,0 +1,31 @@
+# Lab I7: chaos testing without touching the app.
+# Requests with "x-chaos: delay" get +3s; "x-chaos: abort" get HTTP 418; the rest are normal.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: model
+  namespace: mesh-lab
+spec:
+  hosts: [model.mesh-lab.svc.cluster.local]
+  http:
+    - name: chaos-delay
+      match:
+        - headers: { x-chaos: { exact: delay } }
+      fault:
+        delay:
+          fixedDelay: 3s
+          percentage: { value: 100 }
+      route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v1 }
+    - name: chaos-abort
+      match:
+        - headers: { x-chaos: { exact: abort } }
+      fault:
+        abort:
+          httpStatus: 418
+          percentage: { value: 50 }
+      route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v1 }
+    - name: normal
+      route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v1 }

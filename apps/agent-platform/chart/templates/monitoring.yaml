@@ -45,7 +45,7 @@ spec:
           labels: { severity: page }
           annotations:
             summary: "Agent runs are failing fast enough to exhaust the monthly error budget"
-            runbook: "AGENTS-ON-DEMAND.md#runbook-agentrunerrorbudgetfastburn"
+            runbook: "docs/agents.md#runbook-agentrunerrorbudgetfastburn"
         - alert: AgentControllerNoLeader
           expr: max(agent_controller_is_leader) < 1 or absent(agent_controller_is_leader)
           for: 5m

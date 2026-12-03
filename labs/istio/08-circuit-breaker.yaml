@@ -1,0 +1,27 @@
+# Lab I8: protect the backend. At most 1 connection and 1 queued request; extra load is
+# rejected fast with 503 (Envoy flag UO = upstream overflow) instead of piling up.
+# Outlier detection ejects a pod that keeps returning 5xx.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: model
+  namespace: mesh-lab
+spec:
+  host: model.mesh-lab.svc.cluster.local
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 1
+      http:
+        http1MaxPendingRequests: 1
+        maxRequestsPerConnection: 1
+    outlierDetection:
+      consecutive5xxErrors: 3
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 100
+  subsets:
+    - name: v1
+      labels: { version: v1 }
+    - name: v2
+      labels: { version: v2 }

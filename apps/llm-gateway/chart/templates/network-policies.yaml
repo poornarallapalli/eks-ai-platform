@@ -1,0 +1,83 @@
+# Default deny in llm-gateway, then allow exactly what the gateway needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-all }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-dns-identity-mesh }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+    - to: [{ ipBlock: { cidr: 169.254.170.23/32 } }]          # EKS Pod Identity agent
+      ports: [{ protocol: TCP, port: 80 }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } } }]
+      ports: [{ protocol: TCP, port: 15012 }]                  # istiod (certs, config)
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-intra-namespace }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: [{ from: [{ podSelector: {} }] }]
+  egress: [{ to: [{ podSelector: {} }] }]
+---
+# LiteLLM -> model servers
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-egress-model-servers }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: litellm } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: llm } } }]
+      ports: [{ protocol: TCP, port: 8000 }]
+---
+# LiteLLM, its migrations Job and the bootstrap Job -> RDS (private subnets)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-egress-rds }
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [litellm, litellm-db-bootstrap] }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: {{ .Values.network.rdsCIDR }} } }]
+      ports: [{ protocol: TCP, port: 5432 }]
+---
+# Tenant reconciler -> Kubernetes API (EKS control plane ENIs / endpoint)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-reconciler-kube-api }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: tenant-reconciler } }
+  policyTypes: [Egress]
+  egress:
+    - ports: [{ protocol: TCP, port: 443 }]
+---
+# Who may call the gateway (port 4000) and scrape the sidecars
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-ingress-to-gateway }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: litellm } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{ toJson .Values.network.clientNamespaces }}
+      ports:
+        - { protocol: TCP, port: 4000 }
+        - { protocol: TCP, port: 15020 }
+        - { protocol: TCP, port: 15090 }

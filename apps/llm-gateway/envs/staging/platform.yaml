@@ -1,0 +1,17 @@
+# STAGING tenants. Only promoted, reviewed consumers.
+tenants:
+  - name: open-webui
+    owner: ml-platform
+    models: [llama-3.1-8b]
+    rpm: 120
+    tpm: 300000
+    maxParallel: 8
+    maxBudget: 5
+    budgetDuration: 1d
+    deliverTo: { namespace: apps, secretName: llm-gateway-key, key: api-key }
+  - name: loadtest
+    owner: ml-platform
+    models: [llama-3.1-8b]
+    rpm: 600
+    tpm: 2000000
+    maxParallel: 16

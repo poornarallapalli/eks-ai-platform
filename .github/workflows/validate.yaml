@@ -62,7 +62,7 @@ jobs:
       - name: Bootstrap ApplicationSets are up to date with the generator
         run: |
           pip install pyyaml
-          python3 scripts/gen_bootstrap.py
+          GITOPS_REPO_URL="https://github.com/${{ github.repository }}.git" python3 scripts/gen_bootstrap.py
           git diff --exit-code gitops/bootstrap
       - name: Render every local chart for every environment
         run: |
@@ -81,7 +81,7 @@ jobs:
           for env in dev staging; do
             echo "== $env"
             render gitops/charts/karpenter-nodepools gitops/charts/karpenter-nodepools/values-$env.yaml --set clusterName=llm-$env
-            for c in platform-baseline kueue-config sandbox-platform; do
+            for c in platform-baseline kueue-config sandbox-platform mesh-lab; do
               render gitops/charts/$c gitops/charts/$c/values-$env.yaml
             done
             render gitops/charts/secrets-config gitops/charts/secrets-config/values-$env.yaml --set region=us-east-1

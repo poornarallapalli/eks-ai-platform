@@ -1,0 +1,15 @@
+{{- if .Values.enabled }}
+# Scrape every sidecar in mesh-lab: istio_requests_total, request duration, etc.
+# (Istio's merged metrics endpoint on :15020 sits outside mTLS, so Prometheus can reach it.)
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: envoy-stats
+  namespace: mesh-lab
+spec:
+  selector: {}
+  podMetricsEndpoints:
+    - targetPort: 15020
+      path: /stats/prometheus
+      interval: 15s
+{{- end }}

@@ -1,0 +1,40 @@
+# Injected per cluster by Argo CD from the cluster secret annotations (GitOps Bridge):
+dbHost: ""              # litellm_db_host
+dbMasterSecretArn: ""   # litellm_db_master_secret_arn (RDS-managed, rotated by RDS)
+region: ""              # aws_region
+
+dbName: litellm
+dbUser: litellm         # IAM-auth role; LiteLLM never has a password
+litellmUrl: http://litellm:4000
+
+images:                 # production: mirror into ECR and pin by digest
+  valkey: valkey/valkey:8.1-alpine
+  postgres: postgres:17-alpine
+  python: python:3.12-slim
+
+valkey:                 # rate-limit counters + cross-pod coordination; ephemeral by design
+  maxmemory: 256mb
+  resources:
+    requests: { cpu: 100m, memory: 320Mi }
+    limits: { memory: 384Mi }
+
+# Coarse flood protection in front of LiteLLM, per gateway pod, before auth
+# (Envoy local rate limit in the Istio sidecar). Tenant limits are enforced by LiteLLM.
+istioLocalRateLimit:
+  enabled: true
+  requestsPerSecond: 50
+  burst: 100
+
+network:
+  rdsCIDR: 10.0.0.0/8                               # VPC ranges (RDS lives in the private subnets)
+  clientNamespaces: [apps, agents, istio-ingress, monitoring]   # who may call the gateway
+
+# Tenants: one virtual key each, limits enforced by LiteLLM (shared counters in Valkey).
+# Per-env lists live in apps/llm-gateway/envs/<env>/platform.yaml.
+#   name          key alias "tenant:<name>"
+#   models        models this key may call
+#   rpm / tpm     requests / tokens per minute
+#   maxParallel   concurrent in-flight requests
+#   maxBudget     USD of internal cost (see model_info costs) per budgetDuration
+#   deliverTo     write the key into the consumer's namespace as a Secret
+tenants: []

@@ -1,0 +1,10 @@
+# Lab C3: default-deny EGRESS too. Watch what breaks: DNS, then the Istio sidecar
+# (it needs istiod on 15012 for config + certificates).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: mesh-lab
+spec:
+  podSelector: {}
+  policyTypes: [Egress]

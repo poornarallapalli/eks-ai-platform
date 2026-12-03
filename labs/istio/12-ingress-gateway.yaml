@@ -1,0 +1,31 @@
+# Lab I12: expose the model service through the shared ingress gateway (istio-ingress ns)
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: model-gateway
+  namespace: mesh-lab
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port: { number: 80, name: http, protocol: HTTP }
+      hosts: ["model.lab.local"]
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: model-edge
+  namespace: mesh-lab
+spec:
+  hosts: ["model.lab.local"]
+  gateways: [mesh-lab/model-gateway]
+  http:
+    - match:
+        - uri: { prefix: /v2/ }
+      rewrite:
+        uri: /
+      route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v2, port: { number: 8000 } }
+    - route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v1, port: { number: 8000 } }
+      timeout: 5s

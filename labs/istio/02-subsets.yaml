@@ -1,0 +1,16 @@
+# Lab I3 (base for I3-I9): name the two versions as subsets of the model service
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: model
+  namespace: mesh-lab
+spec:
+  host: model.mesh-lab.svc.cluster.local
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+  subsets:
+    - name: v1
+      labels: { version: v1 }
+    - name: v2
+      labels: { version: v2 }

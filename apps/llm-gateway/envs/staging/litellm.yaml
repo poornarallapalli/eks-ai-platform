@@ -1,0 +1,19 @@
+# STAGING gateway: same shape as prod (HA, PDB). Model entries are promoted from dev by PR.
+gateway:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  config:
+    proxy_config:
+      model_list:
+        - model_name: llama-3.1-8b
+          litellm_params:
+            model: hosted_vllm/llama-3.1-8b
+            api_base: http://vllm-qwen.llm.svc.cluster.local:8000/v1
+            api_key: none
+            max_parallel_requests: 16
+          model_info:
+            input_cost_per_token: 0.0000001
+            output_cost_per_token: 0.0000002

@@ -1,0 +1,12 @@
+# Lab I13 (part 2): explicitly allow one external API
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: github-api
+  namespace: mesh-lab
+spec:
+  hosts: ["api.github.com"]
+  location: MESH_EXTERNAL
+  resolution: DNS
+  ports:
+    - { number: 443, name: tls, protocol: TLS }

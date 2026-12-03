@@ -1,0 +1,16 @@
+# Lab C7: a STAGED policy is evaluated and reported in flow logs, but NOT enforced.
+# Preview "what would this deny?" in Whisker before turning it on.
+apiVersion: projectcalico.org/v3
+kind: StagedNetworkPolicy
+metadata:
+  name: block-client-to-model
+  namespace: mesh-lab
+spec:
+  order: 5
+  selector: app == 'model'
+  types: [Ingress]
+  ingress:
+    - action: Deny
+      source:
+        serviceAccounts:
+          names: [client]

@@ -1,0 +1,81 @@
+# Values for the OFFICIAL LiteLLM chart (github.com/BerriAI/litellm, litellm/deploy/helm/litellm),
+# pinned to a commit in scripts/gen_bootstrap.py. Shared by all environments; per-env files in
+# envs/<env>/litellm.yaml add the model list and sizing. dbHost/region are injected by Argo CD.
+fullnameOverride: litellm          # Service: litellm.llm-gateway.svc.cluster.local:4000
+
+image:
+  repository: ghcr.io/berriai/litellm
+  tag: "1.104.0"                   # production: mirror to ECR and set image.digest
+
+monolith:
+  enabled: true                    # one Deployment serving the OpenAI API + management API
+
+serviceAccounts:
+  gateway: { create: false, name: litellm }     # created by the llm-gateway-platform chart (Pod Identity)
+
+masterKey:
+  secretName: litellm-master-key   # generated in-cluster by External Secrets
+  secretKey: master-key
+
+database:
+  writer:
+    port: 5432
+    dbname: litellm
+    useIAMAuth: true               # short-lived RDS IAM tokens via Pod Identity: no DB password anywhere
+    sslMode: require
+    passwordSecret: { name: litellm-db, usernameKey: username }
+  connectionPool:
+    enabled: true                  # in-pod PgBouncer; also mints/renews the IAM token
+
+redis:
+  host: valkey
+  port: 6379
+  passwordSecret: { name: litellm-redis, passwordKey: password }
+
+migrationJob:
+  enabled: true
+  hooks:
+    helm: { enabled: false }
+    argocd: { enabled: true }      # Argo CD PreSync: schema migrations before every rollout
+  serviceAccountName: litellm      # needs Pod Identity for IAM DB auth
+  annotations:
+    sidecar.istio.io/inject: "false"
+  podSecurityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+
+gateway:
+  numWorkers: 2
+  extraEnv:
+    - { name: LITELLM_LOCAL_MODEL_COST_MAP, value: "True" }   # no runtime fetch from GitHub
+  podAnnotations:
+    sidecar.istio.io/inject: "true"
+  podSecurityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities: { drop: ["ALL"] }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  startupProbe:
+    httpGet: { path: /health/readiness, port: http }
+    failureThreshold: 30
+    periodSeconds: 10
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels: { app.kubernetes.io/name: litellm, app.kubernetes.io/component: proxy }
+  config:
+    create: true
+    proxy_config:
+      general_settings:
+        master_key: os.environ/LITELLM_MASTER_KEY
+        # every request needs a virtual key; no anonymous access
+      litellm_settings:
+        drop_params: true            # ignore OpenAI params a backend doesn't support
+        request_timeout: 600
+        num_retries: 0               # never multiply load on an overloaded backend
+        json_logs: true
+      router_settings:
+        routing_strategy: least-busy # send to the replica/deployment with fewest in-flight requests
+        num_retries: 0
