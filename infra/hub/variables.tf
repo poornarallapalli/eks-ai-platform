@@ -36,7 +36,7 @@ variable "spokes" {
 
 variable "gitops_repo_url" {
   type    = string
-  default = "https://github.com/poornarallapalli/eks-llm-lab.git"
+  default = "https://github.com/poornarallapalli/eks-ai-platform.git"
 }
 
 variable "gitops_revision" {

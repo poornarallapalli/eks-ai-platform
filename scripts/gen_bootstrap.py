@@ -15,8 +15,8 @@ import pathlib
 
 import yaml
 
-# Your fork: GITOPS_REPO_URL=https://github.com/<you>/eks-llm-lab.git python3 scripts/gen_bootstrap.py
-REPO = os.environ.get("GITOPS_REPO_URL", "https://github.com/poornarallapalli/eks-llm-lab.git")
+# Your fork: GITOPS_REPO_URL=https://github.com/<you>/eks-ai-platform.git python3 scripts/gen_bootstrap.py
+REPO = os.environ.get("GITOPS_REPO_URL", "https://github.com/poornarallapalli/eks-ai-platform.git")
 REV = "main"
 ENV = "{{.path.basename}}"  # from the git files generator
 OUT = pathlib.Path(__file__).resolve().parent.parent / "gitops" / "bootstrap"

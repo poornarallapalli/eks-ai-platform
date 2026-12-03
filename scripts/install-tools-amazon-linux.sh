@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the EKS LLM Lab tools on Amazon Linux 2023 or Amazon Linux 2 (x86_64 or aarch64):
+# Install the EKS AI Platform tools on Amazon Linux 2023 or Amazon Linux 2 (x86_64 or aarch64):
 #   aws CLI v2, terraform, kubectl, helm v3, envsubst (gettext), python3, istioctl, plus git/unzip/jq
 #
 # Usage:  bash scripts/install-tools-amazon-linux.sh
@@ -85,7 +85,7 @@ if ! grep -q 'kubectl completion bash' ~/.bashrc 2>/dev/null; then
   sudo "$PKG" install -y bash-completion >/dev/null 2>&1 || true
   cat >> ~/.bashrc <<'EOF'
 
-# --- EKS LLM Lab ---
+# --- EKS AI Platform ---
 source <(kubectl completion bash)
 source <(helm completion bash)
 alias k=kubectl

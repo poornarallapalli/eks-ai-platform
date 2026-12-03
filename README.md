@@ -1,4 +1,4 @@
-# EKS LLM Lab
+# EKS AI Platform
 
 **Run open-source LLMs and AI coding agents on your own Kubernetes platform on AWS.** Everything is defined in this repo with Terraform and GitOps (Argo CD).
 
@@ -38,8 +38,8 @@ When you finish the [install guide](docs/install.md) you have:
 1. **Check the prerequisites:** an AWS account (us-east-1) with GPU quota, a Hugging Face token with access to Llama 3.1, and a GitHub fork of this repo. Details: [install guide → Before you start](docs/install.md#before-you-start).
 2. **Point the repo at your fork:**
    ```bash
-   git clone https://github.com/<you>/eks-llm-lab.git && cd eks-llm-lab
-   export GITOPS_REPO_URL=https://github.com/<you>/eks-llm-lab.git
+   git clone https://github.com/<you>/eks-ai-platform.git && cd eks-ai-platform
+   export GITOPS_REPO_URL=https://github.com/<you>/eks-ai-platform.git
    python3 scripts/gen_bootstrap.py      # then also set gitops_repo_url in infra/hub/variables.tf
    git commit -am "Point GitOps at my fork" && git push
    ```

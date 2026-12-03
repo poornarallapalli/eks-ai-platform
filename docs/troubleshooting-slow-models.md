@@ -26,7 +26,7 @@ Work from the outside in. Each step either finds the problem or **rules out a la
 ## Step 0: Set up (once per session)
 
 ```bash
-cd eks-llm-lab            # your clone
+cd eks-ai-platform            # your clone
 CTX=dev; NS=llm; MODEL=llama-3.1-8b
 POD=$(kubectl --context $CTX -n $NS get pod -l app=vllm-qwen -o jsonpath='{.items[0].metadata.name}'); echo $POD
 kubectl --context $CTX -n $NS port-forward svc/vllm-qwen 8000:8000 >/dev/null 2>&1 &
