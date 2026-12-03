@@ -1,0 +1,7 @@
+image: ghcr.io/open-webui/open-webui:v0.13.4   # production: mirror to ECR, pin by digest
+gatewayUrl: http://litellm.llm-gateway.svc.cluster.local:4000/v1
+keySecret: { name: llm-gateway-key, key: api-key }   # delivered by the gateway's tenant reconciler
+auth: true          # login required; first account created becomes admin. Production: OIDC/SSO
+resources:
+  requests: { cpu: 250m, memory: 1Gi }
+  limits: { memory: 2Gi }

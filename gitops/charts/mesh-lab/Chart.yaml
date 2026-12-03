@@ -1,0 +1,5 @@
+apiVersion: v2
+name: mesh-lab
+description: CPU-only playground for the Istio + Calico hands-on labs (mock model server v1/v2, clients, load generator)
+type: application
+version: 0.1.0

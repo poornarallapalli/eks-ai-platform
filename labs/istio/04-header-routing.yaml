@@ -1,0 +1,18 @@
+# Lab I4: testers opt into v2 with a header; everyone else stays on v1
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: model
+  namespace: mesh-lab
+spec:
+  hosts: [model.mesh-lab.svc.cluster.local]
+  http:
+    - name: beta-testers
+      match:
+        - headers:
+            x-model-version: { exact: v2 }
+      route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v2 }
+    - name: everyone-else
+      route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v1 }

@@ -1,0 +1,31 @@
+# Lab I11: end-user authentication. Validate JWTs from Istio's sample issuer and REQUIRE a
+# valid token on /headers (other paths still work without one).
+apiVersion: security.istio.io/v1
+kind: RequestAuthentication
+metadata:
+  name: model-jwt
+  namespace: mesh-lab
+spec:
+  selector:
+    matchLabels: { app: model }
+  jwtRules:
+    - issuer: "testing@secure.istio.io"
+      jwksUri: "https://raw.githubusercontent.com/istio/istio/release-1.32/security/tools/jwt/samples/jwks.json"
+      forwardOriginalToken: true
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: model-require-jwt
+  namespace: mesh-lab
+spec:
+  selector:
+    matchLabels: { app: model }
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notRequestPrincipals: ["*"]     # i.e. no valid JWT
+      to:
+        - operation:
+            paths: ["/headers"]

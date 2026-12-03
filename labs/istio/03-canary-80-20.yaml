@@ -1,0 +1,14 @@
+# Lab I3: weighted canary. Change the weights and re-apply to "promote" v2.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: model
+  namespace: mesh-lab
+spec:
+  hosts: [model.mesh-lab.svc.cluster.local]
+  http:
+    - route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v1 }
+          weight: 80
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v2 }
+          weight: 20

@@ -314,6 +314,11 @@ resource "kubernetes_secret_v1" "cluster_hub" {
   depends_on = [helm_release.argocd]
 }
 
+data "aws_db_instance" "gateway" {
+  for_each               = var.spokes
+  db_instance_identifier = "${each.key}-litellm"
+}
+
 resource "kubernetes_secret_v1" "cluster_spoke" {
   for_each = var.spokes
   metadata {
@@ -324,7 +329,12 @@ resource "kubernetes_secret_v1" "cluster_spoke" {
       role                             = "spoke"
       env                              = each.value.env
     })
-    annotations = merge(local.common_annotations, { cluster_name = each.key })
+    annotations = merge(local.common_annotations, {
+      cluster_name = each.key
+      # LLM gateway DB (infra/modules/eks-spoke/gateway.tf), read by the gateway charts
+      litellm_db_host              = data.aws_db_instance.gateway[each.key].address
+      litellm_db_master_secret_arn = data.aws_db_instance.gateway[each.key].master_user_secret[0].secret_arn
+    })
   }
   data = {
     name   = each.key

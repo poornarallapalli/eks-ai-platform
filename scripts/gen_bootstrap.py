@@ -10,11 +10,13 @@ Pattern for every add-on (matrix generator):
   -> one Application per (add-on, cluster), pinned to that environment's version.
 """
 
+import os
 import pathlib
 
 import yaml
 
-REPO = "https://github.com/poornarallapalli/eks-llm-lab.git"
+# Your fork: GITOPS_REPO_URL=https://github.com/<you>/eks-llm-lab.git python3 scripts/gen_bootstrap.py
+REPO = os.environ.get("GITOPS_REPO_URL", "https://github.com/poornarallapalli/eks-llm-lab.git")
 REV = "main"
 ENV = "{{.path.basename}}"  # from the git files generator
 OUT = pathlib.Path(__file__).resolve().parent.parent / "gitops" / "bootstrap"
@@ -205,7 +207,7 @@ spokes = [
     appset("secrets-config", "spoke",
            [local_chart("gitops/charts/secrets-config", "secrets-config", {"region": REGION})],
            "external-secrets", ["SkipDryRunOnMissingResource=true"]),
-    # Hands-on playground for LABS-ISTIO-CALICO.md (enabled on dev only via values-staging.yaml)
+    # Hands-on playground for docs/networking-labs.md (enabled on dev only via values-staging.yaml)
     appset("mesh-lab", "spoke",
            [local_chart("gitops/charts/mesh-lab", "mesh-lab")],
            "mesh-lab", ["SkipDryRunOnMissingResource=true"]),

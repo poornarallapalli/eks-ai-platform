@@ -1,0 +1,5 @@
+enabled: true
+images:
+  httpbin: ghcr.io/mccutchen/go-httpbin:v2.26.0   # /delay/N, /status/codes, /hostname, /headers
+  curl: curlimages/curl:8.11.1
+  fortio: fortio/fortio:1.77.0                    # load generator for circuit-breaking labs

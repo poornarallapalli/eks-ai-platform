@@ -1,0 +1,34 @@
+# Lab I10: identity-based L7 authorization on the model server.
+# ALLOW: only SA "client" may GET /hostname, /get, /headers and /delay/*.
+# DENY (evaluated before ALLOW): nobody may call /status/* (pretend it's an admin endpoint).
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: model-allow-client
+  namespace: mesh-lab
+spec:
+  selector:
+    matchLabels: { app: model }
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/mesh-lab/sa/client"]
+      to:
+        - operation:
+            methods: ["GET"]
+            paths: ["/hostname", "/get", "/headers", "/delay/*", "/status/*"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: model-deny-admin
+  namespace: mesh-lab
+spec:
+  selector:
+    matchLabels: { app: model }
+  action: DENY
+  rules:
+    - to:
+        - operation:
+            paths: ["/status/*"]

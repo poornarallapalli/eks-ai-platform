@@ -1,0 +1,16 @@
+# Lab I6: retry transient 503s (the backend fails ~50% on /status/200,503)
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: model
+  namespace: mesh-lab
+spec:
+  hosts: [model.mesh-lab.svc.cluster.local]
+  http:
+    - route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v1 }
+      timeout: 10s              # overall budget, including all retries
+      retries:
+        attempts: 4
+        perTryTimeout: 2s
+        retryOn: 5xx,connect-failure,reset

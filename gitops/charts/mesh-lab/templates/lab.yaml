@@ -1,0 +1,127 @@
+{{- if .Values.enabled }}
+# mesh-lab: in the mesh (sidecars). mesh-outsider: NOT in the mesh (plain pods).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mesh-lab
+  labels:
+    istio-injection: enabled
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mesh-outsider
+{{- range $sa := list "model" "client" "intruder" "fortio" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: mesh-lab
+{{- end }}
+{{- range $v := list "v1" "v2" }}
+---
+# Mock "model server": two versions behind one Service, like vllm-qwen + vllm-finetuned
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-{{ $v }}
+  namespace: mesh-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: model, version: {{ $v }} }
+  template:
+    metadata:
+      labels: { app: model, version: {{ $v }} }
+    spec:
+      serviceAccountName: model
+      containers:
+        - name: httpbin
+          image: {{ $.Values.images.httpbin }}
+          env:
+            - { name: USE_REAL_HOSTNAME, value: "true" }   # /hostname returns the pod name -> shows v1 vs v2
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /status/200, port: http }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model
+  namespace: mesh-lab
+  labels: { app: model }
+spec:
+  selector: { app: model }
+  ports:
+    - { name: http, port: 8000, targetPort: http }   # "http" name -> Istio treats it as HTTP
+{{- range $c := list "client" "intruder" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $c }}
+  namespace: mesh-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: {{ $c }} }
+  template:
+    metadata:
+      labels: { app: {{ $c }} }
+    spec:
+      serviceAccountName: {{ $c }}
+      containers:
+        - name: curl
+          image: {{ $.Values.images.curl }}
+          command: ["sleep", "infinity"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fortio
+  namespace: mesh-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: fortio }
+  template:
+    metadata:
+      labels: { app: fortio }
+    spec:
+      serviceAccountName: fortio
+      containers:
+        - name: fortio
+          image: {{ .Values.images.fortio }}
+          args: ["server"]
+          resources:
+            requests: { cpu: 100m, memory: 32Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: outsider
+  namespace: mesh-outsider
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: outsider }
+  template:
+    metadata:
+      labels: { app: outsider }
+    spec:
+      containers:
+        - name: curl
+          image: {{ .Values.images.curl }}
+          command: ["sleep", "infinity"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+{{- end }}

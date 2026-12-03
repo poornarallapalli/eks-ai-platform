@@ -14,7 +14,7 @@ You ask for an agent; the platform gives it a **brand-new microVM**, lets it thi
             microVM node (m8i, nested virtualization, KVM) ── Kata ── Firecracker ── guest kernel per sandbox
 ```
 
-**Design choices worth saying in an interview:**
+**Design choices:**
 
 | Choice | Why |
 |---|---|
@@ -26,7 +26,7 @@ You ask for an agent; the platform gives it a **brand-new microVM**, lets it thi
 | **Two runtimes behind one API** | `spec.runtime: kata-fc` (microVM) or `runc` (hardened container), so you can measure the cost of isolation yourself |
 | **SLO metrics built in** | Sandbox-ready latency, run outcomes, gateway errors, leader status → recording rules + burn-rate alerts |
 
-Already tested here: the controller against a fake Kubernetes API and gateway, with the **real executor running code**:
+Tested so far: the controller against a fake Kubernetes API and gateway, with the **real executor running code**:
 - runs succeed (e.g. 9592 primes below 100,000);
 - a 429 from the gateway is retried with back-off;
 - Llama's raw-JSON tool calls are understood;
@@ -38,23 +38,17 @@ What only the real cluster can test: the nested-virtualization node, Kata/Firecr
 
 ---
 
-## Prerequisites
+## What gets deployed
 
-- LLM gateway running in dev (`LLM-GATEWAY-RATE-LIMITS.md`) and Llama 3.1 8B serving (`MODEL-ROLLOUT-LLAMA.md`).
-- The existing add-ons: agent-sandbox (`agentSandbox: v1.0.12`) and the Karpenter `sandbox` NodePool (used by the `runc` baseline).
-- Unpack the new bundle:
-  ```zsh
-  rm -rf /tmp/eks-llm-lab && cd /tmp && unzip -q ~/eks-llm-lab-v2.zip
-  SRC=/tmp/eks-llm-lab; REPO=~/project27/eks-llm-lab; cd $REPO && git checkout main && git pull
-  ```
+The install guide sets all of this up. This section explains each piece and how to check it.
 
-**Cost:** one `m8i.xlarge` (on-demand) while `microvm_desired_size = 1`. Set it to `0` with a PR when you're not practising.
+**Prerequisites in dev:** Llama 3.1 8B serving ([models.md](models.md)), the LLM gateway ([llm-gateway.md](llm-gateway.md)), the agent-sandbox add-on, and the Karpenter `sandbox` NodePool (used by the `runc` baseline).
 
----
+**Cost:** one `m8i.xlarge` (on-demand) while `microvm_desired_size = 1` in `infra/envs/dev/main.tf`. Set it to `0` with a PR when you're not using agents.
 
-## PR ①: microVM node pool (Terraform)
+### 1. The microVM node pool (Terraform, `infra/modules/eks-spoke/microvm.tf`)
 
-What it adds (`infra/modules/eks-spoke/microvm.tf`), dev only (`microvm_enabled = true`):
+Enabled in dev only (`microvm_enabled = true`):
 - **Launch template** with `cpu_options { nested_virtualization = "enabled" }`, IMDSv2 with **hop limit 1** (sandboxes can't reach the node's metadata), encrypted gp3.
 - **Boot script:**
   - stops if `/dev/kvm` is missing;
@@ -67,24 +61,8 @@ What it adds (`infra/modules/eks-spoke/microvm.tf`), dev only (`microvm_enabled 
   - containerd's devmapper snapshotter.
 - **Self-managed ASG** plus an **EKS access entry** (`EC2_LINUX`) for the node role. EKS managed node groups ignore nested virtualization, and Karpenter can't set it yet.
 
-```zsh
-git checkout -b infra-microvm-pool
-cp $SRC/infra/modules/eks-spoke/{microvm,variables,outputs}.tf infra/modules/eks-spoke/
-cp $SRC/infra/envs/dev/{main,outputs}.tf infra/envs/dev/
-git diff --stat && terraform fmt -check -recursive infra
-git add -A && git commit -m "infra: microVM node pool (nested virtualization) for Kata/Firecracker sandboxes"
-git push -u origin HEAD && gh pr create --fill
-```
-After merging:
-```zsh
-git checkout main && git pull
-cd infra/envs/dev && terraform plan -out tfplan    # ~10 to add (role, policies, profile, access entry, launch template, ASG)
-terraform apply tfplan && cd $REPO
-```
-If the plan says `Unsupported argument "nested_virtualization"`, your AWS provider is too old: run `terraform init -upgrade`.
-
-**Verify the node** (2–4 minutes):
-```zsh
+**Verify the node** (2–4 minutes after `terraform apply`):
+```bash
 kubectl --context dev get nodes -l node.lab/pool=microvm -o wide
 kubectl --context dev describe node -l node.lab/pool=microvm | grep -E "Taints|workload|sandbox-runtime"
 
@@ -96,50 +74,30 @@ aws ssm start-session --target $ID
 #   sudo dmsetup ls                            -> devpool
 #   sudo ctr plugins ls | grep devmapper       -> ... ok
 ```
-**If the node never joins:** check the bootstrap log and `journalctl -u nodeadm-run`. The usual causes are a missing `/dev/kvm` (wrong instance family) or a typo in the cluster endpoint/CA (from Terraform outputs).
+**If the node never joins:** check the bootstrap log and `journalctl -u nodeadm-run`. The usual causes are a missing `/dev/kvm` (wrong instance family) or a wrong cluster endpoint/CA.
 
----
+### 2. Kata Containers and the agent platform (GitOps)
 
-## PR ②: Kata + the agent platform (GitOps)
+| Piece | Where |
+|---|---|
+| Kata Containers (`kataDeploy` version) | `gitops/envs/<env>/addons.yaml`, values in `gitops/addons/kata-deploy/` (only acts on nodes labelled `sandbox-runtime=kata`) |
+| Namespaces `agents` and `agent-sandboxes` | `gitops/charts/platform-baseline/templates/namespaces.yaml` |
+| Gateway tenant `agents` (its key is delivered to `agents/llm-gateway-key`) | `apps/llm-gateway/envs/dev/platform.yaml` |
+| `AgentRun` CRD, controller, executor, warm pools, network policies, alerts | `apps/agent-platform/chart/`, dev values in `apps/agent-platform/envs/dev/` |
+| CLI | `scripts/agent_run.py` |
 
-```zsh
-cd $REPO && git checkout main && git pull && git checkout -b agents-on-demand
-# Kata add-on
-mkdir -p gitops/addons/kata-deploy && cp $SRC/gitops/addons/kata-deploy/values.yaml gitops/addons/kata-deploy/
-for E in dev staging; do
-  grep -q '^kataDeploy:' gitops/envs/$E/addons.yaml || echo 'kataDeploy: 4.4.0      # OCI ghcr.io/kata-containers/kata-deploy-charts' >> gitops/envs/$E/addons.yaml
-done
-# namespaces agents + agent-sandboxes
-cp $SRC/gitops/charts/platform-baseline/templates/namespaces.yaml gitops/charts/platform-baseline/templates/
-# gateway: allow the agents namespace + tenant "agents"
-cp $SRC/apps/llm-gateway/chart/values.yaml apps/llm-gateway/chart/
-cp $SRC/apps/llm-gateway/envs/dev/platform.yaml apps/llm-gateway/envs/dev/
-# the agent platform (dev only)
-mkdir -p apps/agent-platform/envs
-rsync -a --delete $SRC/apps/agent-platform/chart/ apps/agent-platform/chart/
-rsync -a $SRC/apps/agent-platform/envs/dev/ apps/agent-platform/envs/dev/
-# generator, CI, CLI, docs
-cp $SRC/scripts/{gen_bootstrap,agent_run}.py scripts/
-cp $SRC/.github/workflows/validate.yaml .github/workflows/
-cp $SRC/{AGENTS-ON-DEMAND,SANDBOX-ISOLATION-GUIDE}.md .
-python3 scripts/gen_bootstrap.py
-git diff --stat
-git add -A && git commit -m "agents: Kata/Firecracker runtime, AgentRun controller, microVM warm pools"
-git push -u origin HEAD && gh pr create --fill
-```
-Check in `git diff` that `apps/llm-gateway/envs/dev/platform.yaml` still has your own limits, plus the new `agents` tenant.
-
-### Verify after merging (in this order)
+### Verify (in this order)
 
 **1. Kata on the microVM node:**
-```zsh
+```bash
 kubectl --context hub -n argocd get applications | grep -E "kata-deploy|agent-platform"
 kubectl --context dev -n kata-system get jobs,pods                       # per-node install Job: Completed
 kubectl --context dev get node -l node.lab/pool=microvm -L katacontainers.io/kata-runtime   # true
 kubectl --context dev get runtimeclass                                   # kata-fc, kata-clh (with overhead)
 ```
+
 **2. Proof it's a VM: a different kernel inside the pod than on the node.**
-```zsh
+```bash
 kubectl --context dev get node -l node.lab/pool=microvm -o jsonpath='{.items[0].status.nodeInfo.kernelVersion}{"\n"}'
 kubectl --context dev -n agent-sandboxes run kata-test --rm -it --restart=Never --image=python:3.12-slim --overrides='{
   "spec":{"runtimeClassName":"kata-fc","nodeSelector":{"workload":"agent-sandbox"},
@@ -153,7 +111,7 @@ kubectl --context dev -n agent-sandboxes run kata-test --rm -it --restart=Never 
 On the node (SSM), `ps aux | grep -c "[f]irecracker"` shows one Firecracker process per running Kata pod.
 
 **3. The agent platform:**
-```zsh
+```bash
 kubectl --context dev -n llm-gateway logs job/reconcile-tenants | grep agents     # created tenant:agents ... delivered to agents/llm-gateway-key
 kubectl --context dev -n agents get pods                                          # agent-controller x2 (2/2 with sidecar)
 kubectl --context dev -n agents get lease agent-controller -o jsonpath='{.spec.holderIdentity}{"\n"}'   # the leader
@@ -166,7 +124,7 @@ kubectl --context dev -n agent-sandboxes get pods -o wide                       
 ## Demos
 
 **1. Your first on-demand agent (microVM):**
-```zsh
+```bash
 python3 scripts/agent_run.py "How many prime numbers are there below 1,000,000? Compute it, don't guess."
 ```
 ```
@@ -185,7 +143,7 @@ Then:
 - `kubectl --context dev -n agent-sandboxes get pods -w` shows the used VM disappear and a new warm one boot.
 
 **2. The cost of isolation: microVM vs container.** Run the same task on both runtimes 5 times each:
-```zsh
+```bash
 for rt in kata-fc runc; do for i in 1 2 3 4 5; do
   python3 scripts/agent_run.py --runtime $rt "Compute the sum of squares from 1 to 10000 with Python." >/dev/null; done; done
 kubectl --context dev -n agents get agentruns -o custom-columns=RUNTIME:.spec.runtime,READY:.status.timings.sandboxReadySeconds,TOTAL:.status.timings.totalSeconds
@@ -194,7 +152,7 @@ kubectl --context dev -n agents get agentruns -o custom-columns=RUNTIME:.spec.ru
 - Set a pool's `warm: 0` (PR) and repeat: now you measure **cold** boots, where Kata takes longer than runc.
 
 **3. Try to break out: the agent as attacker.** Ask the agent to do the things from the threat model:
-```zsh
+```bash
 python3 scripts/agent_run.py "Use run_python to try, and report each result: \
 1) urllib GET http://169.254.169.254/latest/meta-data/ (timeout 3s) \
 2) urllib GET https://pypi.org (timeout 3s) \
@@ -212,14 +170,14 @@ Expected results:
 The agent can run anything, and it still has nothing useful to steal and nowhere to send it.
 
 **4. Admission control and queueing.** Start 6 runs at once with `maxActiveRuns: 4`:
-```zsh
+```bash
 for i in $(seq 1 6); do python3 scripts/agent_run.py "Print the first 20 Fibonacci numbers" >/dev/null & done
 kubectl --context dev -n agents get agentruns -w        # 4 Running/Provisioning, 2 Pending "queued: controller at capacity"
 ```
 With only 2 warm Kata sandboxes, the next claims boot **cold**: watch `sandboxReadySeconds` jump. That's Little's law in practice; size the pool from the claim rate.
 
 **5. Failover mid-run.** Start a longer task, then kill the leader:
-```zsh
+```bash
 python3 scripts/agent_run.py "Run 4 separate run_python steps: compute 2**100, then 3**100, then 5**100, then their sum." &
 sleep 15
 LEADER=$(kubectl --context dev -n agents get lease agent-controller -o jsonpath='{.spec.holderIdentity}')
@@ -227,7 +185,7 @@ kubectl --context dev -n agents delete pod $LEADER --grace-period=0 --force
 kubectl --context dev -n agents logs -l app.kubernetes.io/name=agent-controller -c controller --since=1m | grep -E "became leader|resuming"
 ```
 The standby becomes leader within ~15 s (lease duration) and **resumes from the last completed step**.
-- A step whose model call was in flight is redone. Agent tools therefore need to be safe to retry, which is a good interview point about at-least-once execution.
+- A step whose model call was in flight is redone. Agent tools therefore need to be safe to retry: execution is at-least-once.
 
 **6. SLOs in Grafana (AMP):**
 ```promql
@@ -246,13 +204,13 @@ max(agent_controller_is_leader)                                                 
 Runs are failing for **platform** reasons (timeouts, crashes, sandbox failures; `MaxSteps` is excluded because that's model quality).
 
 1. Find what's failing:
-   ```zsh
+   ```bash
    kubectl -n agents get agentruns --sort-by=.metadata.creationTimestamp | tail -20
    kubectl -n agents get agentruns -o json | jq -r '.items[]|select(.status.phase=="Failed")|[.metadata.name,.status.reason,.status.message]|@tsv' | tail
    ```
 2. By reason:
    - `Timeout` stuck in **Provisioning**: no sandbox. Check `kubectl -n agent-sandboxes get sandboxwarmpool,pods`, microVM node health, and the kata-deploy Job.
-   - `GatewayError`: check the LLM gateway and vLLM (`TROUBLESHOOTING-SLOW-MODELS.md`). 429s mean the `agents` tenant limits are too low.
+   - `GatewayError`: check the LLM gateway and vLLM ([troubleshooting-slow-models.md](troubleshooting-slow-models.md)). 429s mean the `agents` tenant limits are too low.
    - Crashes: controller logs (`kubectl -n agents logs -l app.kubernetes.io/name=agent-controller -c controller`).
 3. Mitigate first:
    - scale the microVM pool (ASG desired, by PR);
@@ -284,6 +242,6 @@ Runs are failing for **platform** reasons (timeouts, crashes, sandbox failures; 
 | Transcript in `.status` (size-capped) | Transcript and artifacts in object storage / DB; `.status` keeps a pointer |
 | Model picks tools freely | Tool policies, per-tool quotas, human approval for risky actions, audit log |
 
-## Interview summary
+## Summary
 
 > "Each agent run is a Kubernetes custom resource. A controller with leader election claims a pre-booted Firecracker microVM from a warm pool through Kata Containers, and runs the agent loop: the model decides through our rate-limited LLM gateway, and the VM executes. The sandbox holds no credentials and has no network, so even a successful jailbreak finds nothing to steal and nowhere to send it. VMs are never reused, and claims carry a hard expiry so a dead controller can't leak them. State is checkpointed in the resource's status, so a failover resumes the run. Bounded concurrency gives admission control, and SLOs on sandbox-ready latency and platform-caused failures drive burn-rate alerts. On AWS the microVM nodes use the new nested virtualization on C8i/M8i, which needs a self-managed node group today."

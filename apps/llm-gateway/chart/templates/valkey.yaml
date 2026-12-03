@@ -1,0 +1,67 @@
+# Valkey (Redis-compatible): LiteLLM's shared counters for rpm/tpm/parallel limits across
+# gateway replicas. Ephemeral on purpose: no persistence; counters rebuild within a minute.
+# Production at scale: Amazon ElastiCache (Valkey) with TLS + auth.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: valkey }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: valkey }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: valkey
+          image: {{ .Values.images.valkey }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          env:
+            - name: VALKEY_PASSWORD
+              valueFrom: { secretKeyRef: { name: litellm-redis, key: password } }
+          command: ["valkey-server"]
+          args:
+            - --requirepass
+            - $(VALKEY_PASSWORD)
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - {{ .Values.valkey.maxmemory | quote }}
+            - --maxmemory-policy
+            - allkeys-lru
+          ports:
+            - { name: redis, containerPort: 6379 }
+          readinessProbe:
+            tcpSocket: { port: redis }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: redis }
+            periodSeconds: 15
+          resources: {{- toYaml .Values.valkey.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: data, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: valkey }
+  ports:
+    - { name: tcp-redis, port: 6379, targetPort: redis }

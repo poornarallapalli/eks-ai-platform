@@ -1,0 +1,12 @@
+# Lab I5: give up after 2s instead of waiting for a slow backend
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: model
+  namespace: mesh-lab
+spec:
+  hosts: [model.mesh-lab.svc.cluster.local]
+  http:
+    - route:
+        - destination: { host: model.mesh-lab.svc.cluster.local, subset: v1 }
+      timeout: 2s

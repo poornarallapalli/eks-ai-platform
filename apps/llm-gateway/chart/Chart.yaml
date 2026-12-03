@@ -1,0 +1,5 @@
+apiVersion: v2
+name: llm-gateway-platform
+description: Everything around the LiteLLM gateway except LiteLLM itself (official chart) - identities, secrets, Valkey, DB bootstrap, tenants and their rate limits, network policy, mesh policy
+type: application
+version: 0.1.0

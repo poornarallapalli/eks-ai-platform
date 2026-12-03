@@ -83,7 +83,7 @@ spec:
             matchExpressions:
               - key: kubernetes.io/metadata.name
                 operator: In
-                values: [istio-ingress, apps, monitoring]
+                values: [llm-gateway, istio-ingress, apps, monitoring]   # apps: remove once all clients use the gateway
       ports:
         - { protocol: TCP, port: 8000 }
         - { protocol: TCP, port: 15020 }
